@@ -2,12 +2,14 @@ import { APP_NAME, APP_VERSION } from "./config.js";
 import { sb, db } from "./db.js";
 import { SCENE_NARROW, SCENE_WIDE } from "./scene.js";
 import * as U from "./units.js";
+import * as M from "./maint.js";
 
 /* ------------------------------------------------------------------ state */
 const state = {
   user: null,
   tanks: [],
   equipment: [],
+  tasks: [], logs: [], badges: [],
   settings: { units: { ...U.DEFAULT_UNITS }, active_tank_id: null },
   urls: {},
 };
@@ -65,6 +67,7 @@ const equipFor = (tankId) => state.equipment.filter((e) => e.tank_id === tankId)
 
 async function loadAll() {
   const [tanks, equipment, settings] = await Promise.all([db.tanks(), db.equipment(), db.settings()]);
+  await M.load();
   state.tanks = tanks;
   state.equipment = equipment;
   if (settings) state.settings = { units: { ...U.DEFAULT_UNITS, ...settings.units }, active_tank_id: settings.active_tank_id };
@@ -111,12 +114,12 @@ function pageHome() {
   const noTank = !state.tanks.length;
   const tanksList = state.tanks.map((x) => `<a class="item" href="#/tanks/${x.id}"><span class="dot"></span><div>${esc(x.name)}<div class="sub">${esc(x.water_type)}${x.volume_l ? " - " + U.fmtVol(x.volume_l, units()) : ""} - ${U.ageText(x.setup_date)}</div></div><span class="end">${equipFor(x.id).length} equipment</span></a>`).join("");
   return `${hero()}
-  <div class="card healthrow">${ringsSvg(104)}<div style="flex:1"><h2>${noTank ? "Welcome aboard" : "Tank health"}</h2><p>${noTank ? "Tap Log an Item to add your first tank." : "Your rings light up once you start logging maintenance. That arrives in the next stage."}</p><span class="chip dim">0-day streak</span></div></div>
+  ${M.homeHealth()}
   <div class="bigbtns">
     <button class="bigbtn b-olive" data-act="log-item">Log an Item<small>Tank, equipment, fish, plant</small>${ICON.plus}</button>
-    <button class="bigbtn b-mauve off" data-act="maintenance">Maintenance<small>Tasks and water tests</small>${ICON.check}</button>
+    <button class="bigbtn b-mauve" data-act="maintenance">Maintenance<small>Tasks and water tests</small>${ICON.check}</button>
   </div>
-  <div class="pad"><div class="section-title">Coming up</div><div class="card empty">Reminders and repeating tasks arrive in the next stage.</div>
+  <div class="pad"><div class="section-title">Coming up</div>${M.homeComing()}
   <div class="section-title">Your tanks</div>${noTank ? `<div class="card empty">No tanks yet.</div>` : `<div class="list">${tanksList}</div>`}
   <div class="version">${esc(APP_NAME)} v${esc(APP_VERSION)}</div></div>`;
 }
@@ -212,11 +215,12 @@ function render() {
   else if (page === "tanks") html = pageTanks();
   else if (page === "fish") html = pageSoon("Fish", "Logging fish (species, quantity, age, behaviour and health notes) arrives in a later stage.");
   else if (page === "plants") html = pageSoon("Plants", "Logging plants arrives in a later stage.");
-  else if (page === "stats") html = pageSoon("Stats", "Tank health, streaks and badges arrive in the next stage.");
+  else if (page === "stats") html = M.pageStats(id || "health");
   else if (page === "settings") html = pageSettings();
   else html = pageHome(), active = "home";
   $app.innerHTML = shell(html, active);
   hydratePhotos();
+  M.afterRender();
 }
 
 window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
@@ -226,8 +230,8 @@ document.addEventListener("click", async (ev) => {
   const a = ev.target.closest("[data-act]");
   if (!a || !state.user) return;
   const act = a.dataset.act;
+  if (await M.onAct(act, a)) return;
   if (act === "log-item") openLogMenu();
-  else if (act === "maintenance") toast("Maintenance and water tests arrive in the next stage");
   else if (act === "switch-tank") openTankSwitcher();
   else if (act === "new-tank") flowTank();
   else if (act === "edit-tank") openEditTank(a.dataset.id);
@@ -550,11 +554,15 @@ async function deleteTank(id) {
     if (t.photo_path) db.removePhoto(t.photo_path);
     state.tanks = state.tanks.filter((x) => x.id !== id);
     state.equipment = state.equipment.filter((x) => x.tank_id !== id);
+    state.tasks = state.tasks.filter((x) => x.tank_id !== id);
+    state.logs = state.logs.filter((x) => x.tank_id !== id);
     if (state.settings.active_tank_id === id) await setActive(state.tanks[0]?.id || null);
     location.hash = "#/tanks";
     toast("Tank deleted");
   } catch (e) { toast(e.message || "Could not delete", true); }
 }
+
+M.init({ state, activeTank, esc, toast, render, runFlow, choiceHtml, bindChoices, doneScreen, val, todayISO, ICON });
 
 /* ------------------------------------------------------------------- boot */
 async function onSession(session) {
@@ -565,7 +573,7 @@ async function onSession(session) {
     render();
   } else {
     state.user = null;
-    state.tanks = []; state.equipment = [];
+    state.tanks = []; state.equipment = []; state.tasks = []; state.logs = []; state.badges = [];
     renderLogin();
   }
 }

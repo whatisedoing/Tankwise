@@ -7,6 +7,17 @@ const must = ({ data, error }) => {
   return data;
 };
 
+// Supabase returns at most 1000 rows per request, so read big tables in pages.
+async function fetchAll(table, orderCol) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const rows = await sb.from(table).select("*").order(orderCol).range(from, from + 999).then(must);
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+
 export const db = {
   tanks: () => sb.from("aq_tanks").select("*").order("created_at").then(must),
   equipment: () => sb.from("aq_equipment").select("*").order("created_at").then(must),
@@ -20,6 +31,19 @@ export const db = {
   addEquipment: (row) => sb.from("aq_equipment").insert(row).select().single().then(must),
   updateEquipment: (id, row) => sb.from("aq_equipment").update(row).eq("id", id).select().single().then(must),
   deleteEquipment: (id) => sb.from("aq_equipment").delete().eq("id", id).then(must),
+
+  tasks: () => fetchAll("aq_tasks", "created_at"),
+  addTask: (row) => sb.from("aq_tasks").insert(row).select().single().then(must),
+  addTasks: (rows) => sb.from("aq_tasks").insert(rows).select().then(must),
+  updateTask: (id, row) => sb.from("aq_tasks").update(row).eq("id", id).select().single().then(must),
+  deleteTask: (id) => sb.from("aq_tasks").delete().eq("id", id).then(must),
+
+  logs: () => fetchAll("aq_task_logs", "done_at"),
+  addLogs: (rows) => sb.from("aq_task_logs").insert(rows).select().then(must),
+  deleteLog: (id) => sb.from("aq_task_logs").delete().eq("id", id).then(must),
+
+  badges: () => fetchAll("aq_badges", "earned_at"),
+  addBadges: (rows) => sb.from("aq_badges").upsert(rows, { onConflict: "user_id,badge_key", ignoreDuplicates: true }).then(must),
 
   async uploadPhoto(file, userId, tankId) {
     const blob = await resizeImage(file, 1400);

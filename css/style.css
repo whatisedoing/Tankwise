@@ -180,3 +180,31 @@ a{color:inherit}
   .login .hero{height:340px}
 }
 @media (min-width:1300px){ .tankgrid{grid-template-columns:repeat(3,1fr)} }
+
+/* ---- stage 2 ---- */
+.rg{transition:stroke-dasharray 1.1s cubic-bezier(.2,.8,.2,1)}
+.hero .scene{filter:saturate(calc(.5 + var(--hp,1)*.5)) brightness(calc(.78 + var(--hp,1)*.22));transition:filter .6s}
+.item .sub.over,.item .end.over{color:#F0A27E}
+.done-btn{min-height:38px;padding:6px 16px;font-size:14px;margin-left:auto}
+.iconbtn{margin-left:auto;background:none;border:0;color:var(--muted);width:40px;height:40px;border-radius:12px;cursor:pointer;display:grid;place-items:center}
+.iconbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.tabs{display:flex;gap:6px;background:var(--card);border-radius:16px;padding:5px;margin-bottom:16px}
+.tabs a{flex:1;text-align:center;padding:10px 4px;border-radius:12px;color:var(--muted);text-decoration:none;font-weight:600;font-size:14px}
+.tabs a.on{background:var(--line);color:var(--ink)}
+.bighealth{display:flex;align-items:center;gap:18px;flex-wrap:wrap;justify-content:center}
+.bighealth .lg{flex:1;min-width:180px}
+.bighealth h2{margin:0 0 8px}
+.legend{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:14px}
+.legend span:nth-child(2){flex:1;color:var(--muted)}
+.gems{display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:10px}
+.gembox{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;background:var(--card);border-radius:16px;padding:12px 6px}
+.gembox small{font-size:11px;color:var(--muted);line-height:1.2}
+.gembox.locked{opacity:.55;background:transparent;border:1px dashed var(--line)}
+.newgems{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+label.check{display:flex;align-items:center;gap:10px;min-height:48px;color:var(--ink)}
+label.check input{width:22px;height:22px;accent-color:#AFBB7E}
+
+.stats.hs{grid-template-columns:repeat(3,1fr);margin-top:14px}
+.stats.hs .stat{padding:12px}
+.stats.hs .stat .k{font-size:10px}
+.newgems{margin-bottom:22px}
