@@ -265,3 +265,24 @@ label.check input{width:22px;height:22px;accent-color:#AFBB7E}
 .colrow .sws button.on{border-color:#F1ECF6;box-shadow:0 0 0 2px var(--bg) inset}
 .item .end svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
 .nav a span{font-size:11px}
+
+/* ------------------------------------------------------------- calendar */
+.cal{padding:12px 10px 14px}
+.cal-nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cal-nav .btn{min-height:44px;width:44px;padding:0;font-size:26px;line-height:1}
+.cal-title{font-weight:800;font-size:18px}
+.cal-sub{display:flex;justify-content:center;margin:2px 0 8px}
+.cal-dow,.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal-dow span{text-align:center;font-size:12px;font-weight:700;color:var(--muted);padding:4px 0}
+.cal-cell{border:0;background:rgba(0,0,0,.18);border-radius:12px;min-height:54px;padding:6px 2px 5px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;color:var(--ink);font-weight:700;font-size:14px}
+.cal-cell.out{opacity:.35}
+.cal-cell.today{box-shadow:inset 0 0 0 2px var(--mauve)}
+.cal-cell.sel{background:var(--mauve);color:var(--mauve-ink)}
+.cds{display:flex;gap:3px;min-height:9px;align-items:center}
+.cd{display:inline-block;width:8px;height:8px;border-radius:50%;box-sizing:border-box}
+.cd.r{border:2px solid;background:transparent}
+.cd.t{border-radius:2px;transform:rotate(45deg);background:#C2D65A;width:7px;height:7px}
+.cal-key{display:flex;gap:16px;justify-content:center;margin:10px 0 0;font-size:12.5px;color:var(--muted)}
+.cal-key span{display:flex;align-items:center;gap:6px}
+.item .rowlink{min-width:0}
+@media (min-width:900px){.cal-cell{min-height:64px}}

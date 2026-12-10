@@ -7,6 +7,8 @@ import * as W from "./testing.js";
 import * as L from "./life.js";
 import * as T from "./tasks.js";
 import * as DT from "./dt.js";
+import * as CAL from "./calendar.js";
+import * as P from "./push.js";
 
 /* ------------------------------------------------------------------ state */
 const state = {
@@ -14,7 +16,7 @@ const state = {
   tanks: [],
   equipment: [],
   tasks: [], logs: [], badges: [], strips: [], params: [], tests: [], testValues: [], livestock: [], media: [],
-  settings: { units: { ...U.DEFAULT_UNITS }, active_tank_id: null },
+  settings: { units: { ...U.DEFAULT_UNITS }, active_tank_id: null, remind_time: "09:00", ha_webhook_url: "" },
   urls: {},
 };
 const units = () => state.settings.units;
@@ -74,17 +76,17 @@ const equipFor = (tankId) => state.equipment.filter((e) => e.tank_id === tankId)
 
 async function loadAll() {
   const [tanks, equipment, settings] = await Promise.all([db.tanks(), db.equipment(), db.settings()]);
-  await Promise.all([M.load(), W.load(), L.load()]);
+  await Promise.all([M.load(), W.load(), L.load(), P.refresh()]);
   state.tanks = tanks;
   state.equipment = equipment;
-  if (settings) state.settings = { units: { ...U.DEFAULT_UNITS, ...settings.units }, active_tank_id: settings.active_tank_id, cat_colors: settings.cat_colors || null };
+  if (settings) state.settings = { units: { ...U.DEFAULT_UNITS, ...settings.units }, active_tank_id: settings.active_tank_id, cat_colors: settings.cat_colors || null, remind_time: settings.remind_time || "09:00", ha_webhook_url: settings.ha_webhook_url || "" };
   T.setColors(state.settings.cat_colors);
   if (!state.tanks.find((t) => t.id === state.settings.active_tank_id)) state.settings.active_tank_id = state.tanks[0]?.id || null;
 }
 
 async function persistSettings() {
   try {
-    await db.saveSettings({ user_id: state.user.id, units: state.settings.units, active_tank_id: state.settings.active_tank_id, cat_colors: state.settings.cat_colors || null });
+    await db.saveSettings({ user_id: state.user.id, units: state.settings.units, active_tank_id: state.settings.active_tank_id, cat_colors: state.settings.cat_colors || null, remind_time: state.settings.remind_time || "09:00", ha_webhook_url: state.settings.ha_webhook_url || null });
   } catch (e) { toast("Could not save settings: " + e.message, true); }
 }
 
@@ -176,6 +178,7 @@ function pageSettings() {
   <p class="hint" style="margin-top:10px">Each unit switches on its own. Everything is stored in metric, so you can switch any time without losing accuracy.</p>
   <div class="section-title">Task group colours</div><div class="card">${T.CAT_KEYS.map((k) => `<div class="colrow"><span class="dot" style="background:${T.CATS[k].color}"></span><label>${T.CATS[k].label}</label><div class="sws">${T.PALETTE.map((c) => `<button data-act="cat-color" data-cat="${k}" data-col="${c}" class="${T.CATS[k].color === c ? "on" : ""}" style="background:${c}" aria-label="${c}"></button>`).join("")}</div></div>`).join("")}</div>
   <p class="hint" style="margin-top:10px">Picking a colour another group already uses swaps the two. The rings, dots and charts follow.</p>
+  <div class="section-title">Reminders</div>${P.card(state, DT, esc)}
   <div class="section-title">Account</div><button class="btn ghost" data-act="signout">Sign out</button>
   <div class="version">${esc(APP_NAME)} v${esc(APP_VERSION)}</div></div>`;
 }
@@ -229,6 +232,7 @@ function render() {
   else if (page === "equip") { html = L.pageEquip(id); active = "tanks"; }
   else if (page === "tasks" && id) html = M.pageTask(id);
   else if (page === "tasks") html = M.pageTasks();
+  else if (page === "log" && id === "calendar") html = CAL.pageCalendar(), active = "log";
   else if (page === "log") html = M.pageLog();
   else if (page === "stats") html = M.pageStats(["health", "water", "badges"].includes(id) ? id : "health");
   else if (page === "settings") html = pageSettings();
@@ -236,6 +240,7 @@ function render() {
   $app.innerHTML = shell(html, active);
   hydratePhotos();
   M.afterRender();
+  P.maybeSync(state);
 }
 
 window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
@@ -245,6 +250,7 @@ document.addEventListener("click", async (ev) => {
   const a = ev.target.closest("[data-act]");
   if (!a || !state.user) return;
   const act = a.dataset.act;
+  if (await CAL.onAct(act, a)) return;
   if (await M.onAct(act, a)) return;
   if (await W.onAct(act, a)) return;
   if (await L.onAct(act, a)) return;
@@ -255,6 +261,20 @@ document.addEventListener("click", async (ev) => {
   else if (act === "new-equip") flowEquipment(a.dataset.id);
   else if (act === "edit-equip") openEditEquipment(a.dataset.id);
   else if (act === "delete-tank") deleteTank(a.dataset.id);
+  else if (act === "push-on" || act === "push-off" || act === "push-test") {
+    P.status.busy = true; P.status.msg = ""; render();
+    try {
+      if (act === "push-on") { await P.enable(); P.status.msg = "Turned on. Send a test to check it."; P.forceSync(state); }
+      else if (act === "push-off") { await P.disable(); P.status.msg = "Turned off on this device."; P.forceSync(state); }
+      else { const r = await P.sendTest(); P.status.msg = r && r.pushed ? "Test sent. It should appear in a few seconds." : "Nothing was delivered. Try turning it off and on again."; }
+    } catch (e) { P.status.msg = e.message || "That did not work."; }
+    P.status.busy = false; render();
+  }
+  else if (act === "rem-save") {
+    state.settings.remind_time = DT.readTimeField(document, "rem-time") || "09:00";
+    state.settings.ha_webhook_url = (document.getElementById("ha-url")?.value || "").trim();
+    await persistSettings(); P.forceSync(state); P.status.msg = "Saved."; render(); toast("Reminder settings saved");
+  }
   else if (act === "signout") { await sb.auth.signOut(); }
   else if (act === "cat-color") {
     const cur = {}; T.CAT_KEYS.forEach((k) => (cur[k] = T.CATS[k].color));
@@ -598,6 +618,8 @@ async function deleteTank(id) {
 
 const ctx = { prettyDate, kindLabel, state, activeTank, esc, toast, render, runFlow, choiceHtml, bindChoices, doneScreen, val, todayISO, ICON, sheet, openTest: () => W.openTest(), waterTab: (t) => W.waterTab(t) };
 M.init(ctx);
+CAL.init(ctx, M);
+P.init(ctx);
 W.init(ctx);
 L.init(ctx);
 

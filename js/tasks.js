@@ -114,6 +114,60 @@ export function taskState(t, doneMs, asOf = new Date()) {
   return { kind, dd, dueAt, last, iv, score };
 }
 
+// A repeating occurrence counts as already handled if the task was done shortly before it.
+function satisfied(t, doneMs, occ) {
+  const iv = intervalDaysOf(t) || 7;
+  const window = Math.min((iv * DAY) / 2, 3 * DAY);
+  return doneMs.some((m) => m <= +occ && m >= +occ - window);
+}
+
+// When to notify for a task. since_last: on the due day and the next two days. repeat: each occurrence in the coming days.
+export function reminderTimes(t, doneMs, now = new Date(), defTime = "09:00", horizonDays = 14) {
+  if (!t.is_active || !t.remind || t.schedule_type === "none") return [];
+  const time = t.time_of_day || defTime;
+  const out = [];
+  if (t.schedule_type === "since_last") {
+    const s = taskState(t, doneMs, now);
+    if (s.kind === "none") return [];
+    const base = atTime(s.dueAt, time);
+    for (let k = 0; k < 3; k++) { const at = new Date(base); at.setDate(at.getDate() + k); if (at > now) out.push({ at, kind: k ? "nag" : "due" }); }
+  } else {
+    for (let i = 0; i <= horizonDays; i++) {
+      const d = new Date(now); d.setDate(d.getDate() + i);
+      if (!isOccurrenceDay(t, d)) continue;
+      const at = atTime(d, time);
+      if (at > now && at >= new Date(t.created_at) && !satisfied(t, doneMs, at)) out.push({ at, kind: "due" });
+    }
+  }
+  return out;
+}
+
+// Dates a task shows on the calendar between from and to (inclusive days). Overdue tasks sit on today.
+export function calendarDue(t, doneMs, from, to, now = new Date()) {
+  if (!t.is_active || t.schedule_type === "none") return [];
+  const out = [];
+  const lo = startOfDay(from), hi = endOfDay(to), today = startOfDay(now);
+  if (t.schedule_type === "since_last") {
+    const s = taskState(t, doneMs, now);
+    if (s.kind === "none") return [];
+    const at = s.kind === "overdue" ? today : startOfDay(s.dueAt);
+    if (at >= lo && at <= hi) out.push({ at, overdue: s.kind === "overdue" });
+  } else {
+    const s = taskState(t, doneMs, now);
+    if (s.kind === "overdue" && today >= lo && today <= hi) out.push({ at: today, overdue: true });
+    const start = new Date(Math.max(+lo, +today));
+    for (let d = new Date(start); d <= hi; d.setDate(d.getDate() + 1)) {
+      if (!isOccurrenceDay(t, d)) continue;
+      const occ = atTime(d, t.time_of_day || "09:00");
+      if (occ < now && s.kind !== "overdue") continue;
+      if (occ >= now && satisfied(t, doneMs, occ)) continue;
+      if (s.kind === "overdue" && +startOfDay(d) === +today) continue;
+      out.push({ at: startOfDay(d), overdue: false });
+    }
+  }
+  return out;
+}
+
 export function groupDone(logs) {
   const by = {};
   for (const l of logs) { if (!l.task_id) continue; (by[l.task_id] ||= []).push(+new Date(l.done_at)); }

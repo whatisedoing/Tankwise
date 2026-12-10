@@ -24,6 +24,13 @@ export const db = {
   settings: () => sb.from("aq_settings").select("*").maybeSingle().then(must),
   saveSettings: (row) => sb.from("aq_settings").upsert(row).then(must),
 
+  pushSubs: () => sb.from("aq_push_subs").select("id,endpoint,label").then(must),
+  savePushSub: (row) => sb.from("aq_push_subs").upsert(row, { onConflict: "endpoint" }).then(must),
+  deletePushSub: (endpoint) => sb.from("aq_push_subs").delete().eq("endpoint", endpoint).then(must),
+  reminders: () => sb.from("aq_reminders").select("id,task_id,fire_at").is("sent_at", null).limit(2000).then(must),
+  addReminders: (rows) => sb.from("aq_reminders").upsert(rows, { onConflict: "task_id,fire_at", ignoreDuplicates: true }).then(must),
+  deleteReminders: (ids) => sb.from("aq_reminders").delete().in("id", ids).then(must),
+
   addTank: (row) => sb.from("aq_tanks").insert(row).select().single().then(must),
   updateTank: (id, row) => sb.from("aq_tanks").update(row).eq("id", id).select().single().then(must),
   deleteTank: (id) => sb.from("aq_tanks").delete().eq("id", id).then(must),

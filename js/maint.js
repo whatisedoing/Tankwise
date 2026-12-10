@@ -2,6 +2,7 @@
 import { db } from "./db.js";
 import * as T from "./tasks.js";
 import * as DT from "./dt.js";
+import * as CAL from "./calendar.js";
 
 let C = null; // context handed over by app.js
 export function init(ctx) { C = ctx; }
@@ -80,7 +81,7 @@ function scheduleText(t) {
   }
   return `Every ${e === 1 ? "" : e + " "}${t.repeat_unit}${e === 1 ? "" : "s"}${time}`;
 }
-const catDot = (c) => `<span class="dot" style="background:${T.CATS[c]?.color || "#C9B7DA"}"></span>`;
+export const catDot = (c) => `<span class="dot" style="background:${T.CATS[c]?.color || "#C9B7DA"}"></span>`;
 
 /* ---------------------------------------------------------------- home bits */
 export function homeHealth() {
@@ -173,7 +174,7 @@ function tabLog(t) {
   }
   return `<p class="hint" style="margin:0 2px 4px">Tap an entry to edit or delete it.</p>` + groups.map((g) => `<div class="section-title">${dayLabel(g.date)}</div><div class="list">${g.rows.map((l) => logRow(l)).join("")}</div>`).join("");
 }
-function logRow(l) {
+export function logRow(l) {
   const extra = [l.amount_pct ? l.amount_pct + "% changed" : "", l.notes || ""].filter(Boolean).join(" - ");
   return `<button class="item" style="text-align:left;width:100%" data-act="edit-log" data-id="${l.id}">${catDot(l.category)}<div>${esc(l.task_name)}<div class="sub">${DT.fmtTime(l.done_at)}${extra ? " - " + esc(extra) : ""}</div></div><span class="end">${C.ICON.edit}</span></button>`;
 }
@@ -185,7 +186,7 @@ export function pageTasks() {
 }
 export function pageLog() {
   const t = tank();
-  const head = `<div class="pagehead"><div><h1>Log</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div></div><div class="pad">`;
+  const head = `<div class="pagehead"><div><h1>Log</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div></div><div class="pad">${CAL.tabsHtml("list")}`;
   return head + (t ? tabLog(t) : `<div class="card empty">Add a tank to start a log.</div>`) + "</div>";
 }
 
