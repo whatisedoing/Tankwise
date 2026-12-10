@@ -15,7 +15,7 @@ const state = {
   user: null,
   tanks: [],
   equipment: [],
-  tasks: [], logs: [], badges: [], strips: [], params: [], tests: [], testValues: [], livestock: [], media: [],
+  tasks: [], logs: [], badges: [], strips: [], params: [], tests: [], testValues: [], livestock: [], media: [], photos: [],
   settings: { units: { ...U.DEFAULT_UNITS }, active_tank_id: null, remind_time: "09:00", ha_webhook_url: "" },
   urls: {},
 };
@@ -616,7 +616,7 @@ async function deleteTank(id) {
   } catch (e) { toast(e.message || "Could not delete", true); }
 }
 
-const ctx = { prettyDate, kindLabel, state, activeTank, esc, toast, render, runFlow, choiceHtml, bindChoices, doneScreen, val, todayISO, ICON, sheet, openTest: () => W.openTest(), waterTab: (t) => W.waterTab(t) };
+const ctx = { prettyDate, kindLabel, state, activeTank, esc, toast, render, runFlow, choiceHtml, bindChoices, doneScreen, val, todayISO, ICON, sheet, hydratePhotos, openTest: () => W.openTest(), waterTab: (t) => W.waterTab(t) };
 M.init(ctx);
 CAL.init(ctx, M);
 P.init(ctx);
@@ -632,7 +632,7 @@ async function onSession(session) {
     render();
   } else {
     state.user = null;
-    state.tanks = []; state.equipment = []; state.tasks = []; state.logs = []; state.badges = []; state.strips = []; state.params = []; state.tests = []; state.testValues = []; state.livestock = []; state.media = [];
+    state.tanks = []; state.equipment = []; state.tasks = []; state.logs = []; state.badges = []; state.strips = []; state.params = []; state.tests = []; state.testValues = []; state.livestock = []; state.media = []; state.photos = [];
     renderLogin();
   }
 }

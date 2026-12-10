@@ -286,3 +286,15 @@ label.check input{width:22px;height:22px;accent-color:#AFBB7E}
 .cal-key span{display:flex;align-items:center;gap:6px}
 .item .rowlink{min-width:0}
 @media (min-width:900px){.cal-cell{min-height:64px}}
+
+/* ---------------------------------------------------------- livestock photos */
+.thumb{width:46px;height:46px;border-radius:14px;overflow:hidden;flex:none;background:var(--line)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.pgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ptile{position:relative;aspect-ratio:1;border:0;padding:0;border-radius:16px;overflow:hidden;background:var(--line)}
+.ptile img{width:100%;height:100%;object-fit:cover;display:block}
+.pcov{position:absolute;left:6px;bottom:6px;background:rgba(28,14,38,.78);color:var(--ink);font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px}
+.photobox .pcov{left:auto;right:10px;bottom:10px}
+.bigphoto{border-radius:18px;overflow:hidden;margin-bottom:14px;background:var(--line)}
+.bigphoto img{width:100%;max-height:58vh;object-fit:contain;display:block;background:#1d0f27}
+@media (min-width:900px){.pgrid{grid-template-columns:repeat(5,1fr)}}

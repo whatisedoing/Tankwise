@@ -10,8 +10,66 @@ const st = () => C.state;
 const esc = (s) => C.esc(s);
 
 export async function load() {
-  const [livestock, media] = await Promise.all([db.livestock(), db.media()]);
-  st().livestock = livestock; st().media = media;
+  const [livestock, media, photos] = await Promise.all([db.livestock(), db.media(), db.photos()]);
+  st().livestock = livestock; st().media = media; st().photos = photos;
+}
+
+/* ---------------------------------------------------------------- photos */
+const photosOf = (id) => (st().photos || []).filter((p) => p.livestock_id === id).sort((a, b) => (b.taken_on || "").localeCompare(a.taken_on || "") || new Date(b.created_at) - new Date(a.created_at));
+const coverOf = (id) => { const ps = photosOf(id); return ps.find((p) => p.is_cover) || ps[0] || null; };
+const thumb = (x) => { const c = coverOf(x.id); return c ? `<span class="thumb"><img data-path="${esc(c.path)}" alt=""></span>` : `<span class="qty">${x.quantity}</span>`; };
+
+// Uploads each chosen file and saves a row for it. The first photo of an entry becomes its cover.
+async function addPhotos(stockId, files, takenOn) {
+  let n = 0;
+  for (const f of files) {
+    try {
+      const path = await db.uploadPhoto(f, st().user.id, stockId);
+      const first = !photosOf(stockId).length;
+      const row = await db.addPhoto({ livestock_id: stockId, path, taken_on: takenOn || C.todayISO(), is_cover: first });
+      st().photos.push(row); n++;
+    } catch (e) { C.toast("A photo did not upload: " + (e.message || e), true); }
+  }
+  return n;
+}
+
+function openPhoto(id) {
+  const p = st().photos.find((x) => x.id === id);
+  if (!p) return;
+  const x = st().livestock.find((y) => y.id === p.livestock_id);
+  const s = C.sheet("");
+  s.root.innerHTML = `<div class="top"><button class="x" data-x aria-label="Close">${C.ICON.x}</button><h2 style="font-size:22px">Photo of ${esc(x?.name || "")}</h2></div><div class="body">
+    <div class="bigphoto"><img data-path="${esc(p.path)}" alt=""></div>
+    <div class="field"><label>Caption</label><input class="input" id="p-cap" placeholder="Optional" value="${esc(p.caption || "")}"></div>
+    <div class="field"><label>Taken on</label><input class="input" id="p-date" type="date" max="${C.todayISO()}" value="${esc(p.taken_on || "")}"></div>
+    <label class="check"><input type="checkbox" id="p-cover" ${p.is_cover ? "checked" : ""}> Use as the cover photo</label>
+    <button class="btn danger" id="p-del" style="margin-top:14px">Delete this photo</button></div>
+    <div class="foot"><button class="btn ghost" data-x2>Cancel</button><button class="btn primary" id="p-save">Save</button></div>`;
+  C.hydratePhotos();
+  s.root.querySelector("[data-x]").onclick = s.close;
+  s.root.querySelector("[data-x2]").onclick = s.close;
+  s.root.querySelector("#p-save").onclick = async (ev) => {
+    const r = s.root, cover = r.querySelector("#p-cover").checked;
+    ev.target.disabled = true;
+    try {
+      const up = await db.updatePhoto(p.id, { caption: C.val(r, "p-cap").trim() || null, taken_on: C.val(r, "p-date") || p.taken_on, is_cover: cover });
+      st().photos = st().photos.map((y) => (y.id === p.id ? up : y));
+      if (cover) for (const o of st().photos.filter((y) => y.livestock_id === p.livestock_id && y.id !== p.id && y.is_cover)) { const u2 = await db.updatePhoto(o.id, { is_cover: false }); st().photos = st().photos.map((y) => (y.id === o.id ? u2 : y)); }
+      s.close(); C.render(); C.toast("Saved");
+    } catch (e) { C.toast(e.message || "Could not save", true); ev.target.disabled = false; }
+  };
+  s.root.querySelector("#p-del").onclick = async () => {
+    if (!confirm("Delete this photo?")) return;
+    try { await db.deletePhoto(p.id); db.removePhoto(p.path); st().photos = st().photos.filter((y) => y.id !== p.id); s.close(); C.render(); C.toast("Photo deleted"); }
+    catch (e) { C.toast(e.message || "Could not delete", true); }
+  };
+}
+
+function photoSection(x) {
+  const ps = photosOf(x.id);
+  return `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Photos</span><button class="btn secondary sm" data-act="add-photos" data-id="${x.id}">Add photos</button></div>
+  <input type="file" id="ph-in" accept="image/*" multiple class="hidden" data-id="${x.id}">
+  ${ps.length ? `<div class="pgrid">${ps.map((p) => `<button class="ptile" data-act="open-photo" data-id="${p.id}" aria-label="${esc(p.caption || "Photo")}"><img data-path="${esc(p.path)}" alt="">${p.is_cover ? `<span class="pcov">Cover</span>` : ""}</button>`).join("")}</div><p class="hint" style="margin:8px 2px 0">Tap a photo to add a caption, change the date or pick the cover.</p>` : `<div class="card empty">No photos yet. Add a few to watch growth over time.</div>`}`;
 }
 
 export const KINDS = [["fish", "Fish", "Fish"], ["plant", "Plants", "Plant"], ["invert", "Shrimp and snails", "Invertebrate"], ["other", "Something else", "Other"]];
@@ -39,7 +97,7 @@ export function pageLife(tab = "fish") {
 
 function stockRow(x) {
   const flag = x.health_issues && x.health_issues.trim() ? ` <span class="stchip st-high">Health note</span>` : "";
-  return `<a class="item" href="#/stock/${x.id}"><span class="qty">${x.quantity}</span><div>${esc(x.name)}${flag}<div class="sub">${esc(x.species || kindName(x.kind))} - in tank ${esc(inTank(x))}</div></div><span class="end">&rsaquo;</span></a>`;
+  return `<a class="item" href="#/stock/${x.id}">${thumb(x)}<div>${esc(x.name)}${flag}<div class="sub">${x.quantity} - ${esc(x.species || kindName(x.kind))} - in tank ${esc(inTank(x))}</div></div><span class="end">&rsaquo;</span></a>`;
 }
 
 export function pageStock(id) {
@@ -50,8 +108,9 @@ export function pageStock(id) {
   const block = (title, text) => (text && text.trim() ? `<div class="section-title">${title}</div><div class="card" style="white-space:pre-wrap">${esc(text)}</div>` : "");
   return `<a class="back" href="#/life/${tabOfKind(x.kind)}">&larr; Fish and plants</a>
   <div class="pagehead"><div><h1>${esc(x.name)}</h1><div class="sub">${esc(x.species || kindName(x.kind))}</div></div><button class="btn secondary" data-act="edit-stock" data-id="${x.id}">Edit</button></div>
-  <div class="pad"><div class="card" style="margin-top:10px"><div class="stats">${stat("Quantity", x.quantity)}${stat("In tank for", esc(inTank(x)))}${stat("Added", esc(prettyDate(x.added_on)))}${stat("Age", esc(x.age_note || "-"))}</div></div>
+  <div class="pad">${coverOf(x.id) ? `<div class="card" style="padding:0;overflow:hidden;margin-top:10px"><div class="detail-photo"><img data-path="${esc(coverOf(x.id).path)}" alt=""></div></div>` : ""}<div class="card" style="margin-top:10px"><div class="stats">${stat("Quantity", x.quantity)}${stat("In tank for", esc(inTank(x)))}${stat("Added", esc(prettyDate(x.added_on)))}${stat("Age", esc(x.age_note || "-"))}</div></div>
   ${block("Behaviour", x.behaviour)}${block("Health issues", x.health_issues)}${block("Notes", x.notes)}
+  ${photoSection(x)}
   <div class="section-title">Lives in</div><div class="list"><a class="item" href="#/tanks/${x.tank_id}"><span class="dot"></span><div>${esc(tankName(x.tank_id))}<div class="sub">Tank</div></div><span class="end">&rsaquo;</span></a></div>
   ${mates.length ? `<div class="section-title">Tank mates</div><div class="list">${mates.map(stockRow).join("")}</div>` : ""}
   <div class="section-title">Danger zone</div><button class="btn danger" data-act="delete-stock" data-id="${x.id}">Delete this entry</button></div>`;
@@ -92,11 +151,14 @@ export function flowStock(kind, tankId) {
       ${st().tanks.length > 1 ? `<div class="field"><label>Tank</label><select class="select" id="l-tank">${st().tanks.map((t) => `<option value="${t.id}" ${t.id === x.tank_id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></div>` : ""}`,
       collect: (r, x) => { readStock(r, x); if (r.querySelector("#l-tank")) x.tank_id = C.val(r, "l-tank"); }, validate: (x) => (x.name.trim() ? null : "Give it a name") },
     { html: (x) => `<h2>A few details</h2><p class="lead">All optional. You can edit any of this later.</p>${detailHtml(x)}`, collect: readStock },
-    { nextLabel: "Save", html: (x) => `<h2>Looks good?</h2><div class="review"><div class="r"><span>Name</span><span>${esc(x.name)}</span></div><div class="r"><span>Type</span><span>${esc(kindName(x.kind))}</span></div><div class="r"><span>Quantity</span><span>${esc(x.quantity)}</span></div><div class="r"><span>Tank</span><span>${esc(tankName(x.tank_id))}</span></div><div class="r"><span>Added</span><span>${esc(prettyDate(x.added_on))}</span></div></div>` },
+    { html: (x) => `<h2>Add a photo?</h2><p class="lead">Optional. You can add more later from its page.</p>
+      <div class="photobox" id="pb">${x.photoFiles?.length ? `<img src="${URL.createObjectURL(x.photoFiles[0])}" alt="">${x.photoFiles.length > 1 ? `<span class="pcov">+${x.photoFiles.length - 1} more</span>` : ""}` : "<span>Tap to add photos</span>"}</div><input type="file" id="f-photo" accept="image/*" multiple class="hidden">`,
+      bind: (r, x, c) => { const inp = r.querySelector("#f-photo"); r.querySelector("#pb").onclick = () => inp.click(); inp.onchange = () => { if (inp.files.length) { x.photoFiles = [...inp.files]; c.redraw(); } }; } },
+    { nextLabel: "Save", html: (x) => `<h2>Looks good?</h2><div class="review"><div class="r"><span>Name</span><span>${esc(x.name)}</span></div><div class="r"><span>Type</span><span>${esc(kindName(x.kind))}</span></div><div class="r"><span>Quantity</span><span>${esc(x.quantity)}</span></div><div class="r"><span>Tank</span><span>${esc(tankName(x.tank_id))}</span></div><div class="r"><span>Added</span><span>${esc(prettyDate(x.added_on))}</span></div><div class="r"><span>Photos</span><span>${x.photoFiles?.length || "None"}</span></div></div>` },
   ];
   C.runFlow({
     steps, data: d,
-    save: async (x) => { const row = await db.addLivestock(stockRow2(x)); st().livestock.push(row); C.render(); return row; },
+    save: async (x) => { const row = await db.addLivestock(stockRow2(x)); st().livestock.push(row); if (x.photoFiles?.length) await addPhotos(row.id, x.photoFiles, x.added_on); C.render(); return row; },
     done: (root, row, close) => C.doneScreen(root, `${esc(row.name)} added`, `Logged in ${esc(tankName(row.tank_id))}.`, [
       { label: "Add another", fn: () => { close(); flowStock(row.kind, row.tank_id); } },
       { label: "View", cls: "ghost", fn: () => { close(); location.hash = "#/stock/" + row.id; } },
@@ -127,7 +189,8 @@ function editStock(id) {
 async function deleteStock(id) {
   const x = st().livestock.find((y) => y.id === id);
   if (!x || !confirm(`Delete "${x.name}"?`)) return;
-  try { await db.deleteLivestock(id); st().livestock = st().livestock.filter((y) => y.id !== id); location.hash = "#/life/" + tabOfKind(x.kind); C.render(); C.toast("Deleted"); }
+  const paths = photosOf(id).map((p) => p.path);
+  try { await db.deleteLivestock(id); paths.forEach((p) => db.removePhoto(p)); st().photos = st().photos.filter((p) => p.livestock_id !== id); st().livestock = st().livestock.filter((y) => y.id !== id); location.hash = "#/life/" + tabOfKind(x.kind); C.render(); C.toast("Deleted"); }
   catch (e) { C.toast(e.message || "Could not delete", true); }
 }
 
@@ -220,9 +283,23 @@ export async function onAct(act, a) {
   if (act === "new-stock") return flowStock(a.dataset.kind, a.dataset.tank), true;
   if (act === "edit-stock") return editStock(a.dataset.id), true;
   if (act === "delete-stock") return deleteStock(a.dataset.id), true;
+  if (act === "add-photos") return document.getElementById("ph-in")?.click(), true;
+  if (act === "open-photo") return openPhoto(a.dataset.id), true;
   if (act === "new-media") return editMedia(null, a.dataset.id, parseInt(a.dataset.level, 10)), true;
   if (act === "edit-media") return editMedia(a.dataset.id), true;
   if (act === "tray-add") return setTrays(a.dataset.id, 1), true;
   if (act === "tray-rm") return setTrays(a.dataset.id, -1), true;
   return false;
 }
+
+// Picking files on a detail page (the input has no data-act, so listen for the change itself).
+document.addEventListener("change", async (ev) => {
+  const inp = ev.target;
+  if (inp.id !== "ph-in" || !inp.files.length || !C) return;
+  const id = inp.dataset.id, files = [...inp.files];
+  inp.value = "";
+  C.toast(`Uploading ${files.length} photo${files.length === 1 ? "" : "s"}...`);
+  const n = await addPhotos(id, files, C.todayISO());
+  C.render();
+  if (n) C.toast(`${n} photo${n === 1 ? "" : "s"} added`);
+});

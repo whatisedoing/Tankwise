@@ -74,6 +74,10 @@ export const db = {
   addLivestock: (row) => sb.from("aq_livestock").insert(row).select().single().then(must),
   updateLivestock: (id, row) => sb.from("aq_livestock").update(row).eq("id", id).select().single().then(must),
   deleteLivestock: (id) => sb.from("aq_livestock").delete().eq("id", id).then(must),
+  photos: () => fetchAll("aq_photos", "created_at"),
+  addPhoto: (row) => sb.from("aq_photos").insert(row).select().single().then(must),
+  updatePhoto: (id, row) => sb.from("aq_photos").update(row).eq("id", id).select().single().then(must),
+  deletePhoto: (id) => sb.from("aq_photos").delete().eq("id", id).then(must),
   media: () => fetchAll("aq_filter_media", "level"),
   addMedia: (row) => sb.from("aq_filter_media").insert(row).select().single().then(must),
   updateMedia: (id, row) => sb.from("aq_filter_media").update(row).eq("id", id).select().single().then(must),
@@ -81,7 +85,7 @@ export const db = {
 
   async uploadPhoto(file, userId, tankId) {
     const blob = await resizeImage(file, 1400);
-    const path = `${userId}/${tankId}/${Date.now()}.jpg`;
+    const path = `${userId}/${tankId}/${Date.now()}${Math.random().toString(36).slice(2, 6)}.jpg`;
     const { error } = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: false });
     if (error) throw error;
     return path;
