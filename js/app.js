@@ -4,13 +4,16 @@ import { SCENE_NARROW, SCENE_WIDE } from "./scene.js";
 import * as U from "./units.js";
 import * as M from "./maint.js";
 import * as W from "./testing.js";
+import * as L from "./life.js";
+import * as T from "./tasks.js";
+import * as DT from "./dt.js";
 
 /* ------------------------------------------------------------------ state */
 const state = {
   user: null,
   tanks: [],
   equipment: [],
-  tasks: [], logs: [], badges: [], strips: [], params: [], tests: [], testValues: [],
+  tasks: [], logs: [], badges: [], strips: [], params: [], tests: [], testValues: [], livestock: [], media: [],
   settings: { units: { ...U.DEFAULT_UNITS }, active_tank_id: null },
   urls: {},
 };
@@ -45,6 +48,8 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 7v10M7 12h10"/></svg>',
   check: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-7"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  flask: '<svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3"/><path d="M7.5 15h9"/></svg>',
   log: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>',
 };
 
@@ -69,16 +74,17 @@ const equipFor = (tankId) => state.equipment.filter((e) => e.tank_id === tankId)
 
 async function loadAll() {
   const [tanks, equipment, settings] = await Promise.all([db.tanks(), db.equipment(), db.settings()]);
-  await Promise.all([M.load(), W.load()]);
+  await Promise.all([M.load(), W.load(), L.load()]);
   state.tanks = tanks;
   state.equipment = equipment;
-  if (settings) state.settings = { units: { ...U.DEFAULT_UNITS, ...settings.units }, active_tank_id: settings.active_tank_id };
+  if (settings) state.settings = { units: { ...U.DEFAULT_UNITS, ...settings.units }, active_tank_id: settings.active_tank_id, cat_colors: settings.cat_colors || null };
+  T.setColors(state.settings.cat_colors);
   if (!state.tanks.find((t) => t.id === state.settings.active_tank_id)) state.settings.active_tank_id = state.tanks[0]?.id || null;
 }
 
 async function persistSettings() {
   try {
-    await db.saveSettings({ user_id: state.user.id, units: state.settings.units, active_tank_id: state.settings.active_tank_id });
+    await db.saveSettings({ user_id: state.user.id, units: state.settings.units, active_tank_id: state.settings.active_tank_id, cat_colors: state.settings.cat_colors || null });
   } catch (e) { toast("Could not save settings: " + e.message, true); }
 }
 
@@ -98,7 +104,7 @@ async function hydratePhotos() {
 
 /* ------------------------------------------------------------------ shell */
 function navHtml(active) {
-  const items = [["home", "Home", ICON.home], ["tanks", "Tanks", ICON.tank], ["tasks", "Tasks", ICON.check], ["log", "Log", ICON.log], ["stats", "Stats", ICON.stats]];
+  const items = [["home", "Home", ICON.home], ["tanks", "Tanks", ICON.tank], ["life", "Life", ICON.fish], ["tasks", "Tasks", ICON.check], ["log", "Log", ICON.log], ["stats", "Stats", ICON.stats]];
   return `<nav class="nav"><div class="brand">${esc(APP_NAME)}</div>${items.map(([k, l, i]) => `<a href="#/${k}" class="${active === k ? "on" : ""}">${i}<span>${l}</span></a>`).join("")}<a href="#/settings" class="${active === "settings" ? "on" : ""} desk-only">${ICON.gear}<span>Settings</span></a></nav>`;
 }
 const shell = (content, active) => `<div class="shell"><main class="main"><div class="page">${content}</div></main>${navHtml(active)}</div>`;
@@ -152,7 +158,8 @@ function pageTank(id) {
   <div style="padding:16px"><div class="stats">${stat("Volume", U.fmtVol(t.volume_l, u))}${stat("Size (L x W x H)", U.fmtDims(t, u))}${stat("Set up", prettyDate(t.setup_date))}${stat("Target temp", U.fmtTemp(t.target_temp_c, u))}${stat("Substrate", t.substrate || "-")}${stat("Water type", t.water_type)}</div>
   ${t.notes ? `<p style="margin-top:14px;color:var(--muted);white-space:pre-wrap">${esc(t.notes)}</p>` : ""}</div></div>
   <div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Equipment</span><button class="btn secondary" style="padding:8px 14px;min-height:38px;font-size:14px" data-act="new-equip" data-id="${t.id}">Add</button></div>
-  ${eq.length ? `<div class="list">${eq.map((e) => `<button class="item" style="text-align:left;width:100%" data-act="edit-equip" data-id="${e.id}"><span class="dot" style="background:var(--orchid)"></span><div>${esc(e.name)}<div class="sub">${esc(kindLabel(e.kind))}${e.brand ? " - " + esc(e.brand) : ""}${e.model ? " " + esc(e.model) : ""}</div></div><span class="end">${e.installed_on ? prettyDate(e.installed_on) : ""}</span></button>`).join("")}</div>` : `<div class="card empty">No equipment logged for this tank yet.</div>`}
+  ${eq.length ? `<div class="list">${eq.map((e) => `<a class="item" href="#/equip/${e.id}"><span class="dot" style="background:var(--orchid)"></span><div>${esc(e.name)}<div class="sub">${esc(kindLabel(e.kind))}${e.brand ? " - " + esc(e.brand) : ""}${e.model ? " " + esc(e.model) : ""}</div></div><span class="end">&rsaquo;</span></a>`).join("")}</div>` : `<div class="card empty">No equipment logged for this tank yet.</div>`}
+  ${L.tankSection(t)}${M.tankSection(t)}${W.tankSection(t)}
   <div class="section-title">Danger zone</div><button class="btn danger" data-act="delete-tank" data-id="${t.id}">Delete this tank</button>
   <div class="version">${esc(APP_NAME)} v${esc(APP_VERSION)}</div></div>`;
 }
@@ -167,6 +174,8 @@ function pageSettings() {
   return `<div class="pagehead"><div><h1>Settings</h1><div class="sub">${esc(state.user.email || "")}</div></div></div>
   <div class="pad"><div class="card" style="margin-top:12px"><div class="setrow"><label>Volume</label>${seg("volume")}</div><div class="setrow"><label>Length</label>${seg("length")}</div><div class="setrow" style="margin-bottom:0"><label>Temperature</label>${seg("temp")}</div></div>
   <p class="hint" style="margin-top:10px">Each unit switches on its own. Everything is stored in metric, so you can switch any time without losing accuracy.</p>
+  <div class="section-title">Task group colours</div><div class="card">${T.CAT_KEYS.map((k) => `<div class="colrow"><span class="dot" style="background:${T.CATS[k].color}"></span><label>${T.CATS[k].label}</label><div class="sws">${T.PALETTE.map((c) => `<button data-act="cat-color" data-cat="${k}" data-col="${c}" class="${T.CATS[k].color === c ? "on" : ""}" style="background:${c}" aria-label="${c}"></button>`).join("")}</div></div>`).join("")}</div>
+  <p class="hint" style="margin-top:10px">Picking a colour another group already uses swaps the two. The rings, dots and charts follow.</p>
   <div class="section-title">Account</div><button class="btn ghost" data-act="signout">Sign out</button>
   <div class="version">${esc(APP_NAME)} v${esc(APP_VERSION)}</div></div>`;
 }
@@ -215,8 +224,10 @@ function render() {
   if (page === "home") html = pageHome();
   else if (page === "tanks" && id) { html = pageTank(id); active = "tanks"; }
   else if (page === "tanks") html = pageTanks();
-  else if (page === "fish") html = pageSoon("Fish", "Logging fish (species, quantity, age, behaviour and health notes) arrives in a later stage.");
-  else if (page === "plants") html = pageSoon("Plants", "Logging plants arrives in a later stage.");
+  else if (page === "life") html = L.pageLife(id);
+  else if (page === "stock") { html = L.pageStock(id); active = "life"; }
+  else if (page === "equip") { html = L.pageEquip(id); active = "tanks"; }
+  else if (page === "tasks" && id) html = M.pageTask(id);
   else if (page === "tasks") html = M.pageTasks();
   else if (page === "log") html = M.pageLog();
   else if (page === "stats") html = M.pageStats(["health", "water", "badges"].includes(id) ? id : "health");
@@ -236,6 +247,7 @@ document.addEventListener("click", async (ev) => {
   const act = a.dataset.act;
   if (await M.onAct(act, a)) return;
   if (await W.onAct(act, a)) return;
+  if (await L.onAct(act, a)) return;
   if (act === "log-item") openLogMenu();
   else if (act === "switch-tank") openTankSwitcher();
   else if (act === "new-tank") flowTank();
@@ -244,6 +256,15 @@ document.addEventListener("click", async (ev) => {
   else if (act === "edit-equip") openEditEquipment(a.dataset.id);
   else if (act === "delete-tank") deleteTank(a.dataset.id);
   else if (act === "signout") { await sb.auth.signOut(); }
+  else if (act === "cat-color") {
+    const cur = {}; T.CAT_KEYS.forEach((k) => (cur[k] = T.CATS[k].color));
+    const other = T.CAT_KEYS.find((k) => cur[k] === a.dataset.col && k !== a.dataset.cat);
+    if (other) cur[other] = cur[a.dataset.cat];
+    cur[a.dataset.cat] = a.dataset.col;
+    state.settings.cat_colors = cur; T.setColors(cur);
+    await persistSettings();
+    render();
+  }
   else if (act === "unit") {
     state.settings.units[a.dataset.key] = a.dataset.val;
     await persistSettings();
@@ -320,11 +341,14 @@ function openLogMenu() {
   const s = sheet("");
   s.root.innerHTML = `<div class="top"><button class="x" data-x aria-label="Close">${ICON.x}</button><span style="flex:1"></span></div>
   <div class="body"><h2>What are you logging?</h2><p class="lead">Pick one and I will walk you through it.</p>
-  ${choiceHtml([["tank", "A tank", "Size, age, water type"], ["equip", "Equipment", "Filter, heater, light..."], ["fish", "Fish", "Coming in a later stage", true], ["plant", "A plant", "Coming in a later stage", true]])}</div>`;
+  ${choiceHtml([["tank", "A tank", "Size, age, water type"], ["equip", "Equipment", "Filter, heater, light..."], ["fish", "Fish", "Species, quantity, health"], ["plant", "A plant", "Species and quantity"], ["test", "Water test", "Read a test strip"]])}</div>`;
   s.root.querySelector("[data-x]").onclick = s.close;
   bindChoices(s.root, (v) => {
     s.close();
     if (v === "tank") flowTank();
+    if (v === "fish") L.flowStock("fish");
+    if (v === "plant") L.flowStock("plant");
+    if (v === "test") W.openTest();
     if (v === "equip") {
       if (!state.tanks.length) { toast("Add a tank first, then equipment", true); flowTank(); } else flowEquipment();
     }
@@ -545,7 +569,7 @@ function openEditEquipment(id) {
   };
   s.root.querySelector("#del").onclick = async () => {
     if (!confirm("Remove this equipment?")) return;
-    try { await db.deleteEquipment(e.id); state.equipment = state.equipment.filter((x) => x.id !== e.id); s.close(); render(); toast("Removed"); }
+    try { await db.deleteEquipment(e.id); state.equipment = state.equipment.filter((x) => x.id !== e.id); s.close(); location.hash = "#/tanks/" + e.tank_id; render(); toast("Removed"); }
     catch (er) { toast(er.message || "Could not remove", true); }
   };
 }
@@ -561,6 +585,8 @@ async function deleteTank(id) {
     state.equipment = state.equipment.filter((x) => x.tank_id !== id);
     state.tasks = state.tasks.filter((x) => x.tank_id !== id);
     state.logs = state.logs.filter((x) => x.tank_id !== id);
+    state.livestock = state.livestock.filter((x) => x.tank_id !== id);
+    state.media = state.media.filter((m) => state.equipment.find((q) => q.id === m.equipment_id));
     const gone = new Set(state.tests.filter((x) => x.tank_id === id).map((x) => x.id));
     state.tests = state.tests.filter((x) => x.tank_id !== id);
     state.testValues = state.testValues.filter((x) => !gone.has(x.test_id));
@@ -570,9 +596,10 @@ async function deleteTank(id) {
   } catch (e) { toast(e.message || "Could not delete", true); }
 }
 
-const ctx = { state, activeTank, esc, toast, render, runFlow, choiceHtml, bindChoices, doneScreen, val, todayISO, ICON, sheet, openTest: () => W.openTest(), waterTab: (t) => W.waterTab(t) };
+const ctx = { prettyDate, kindLabel, state, activeTank, esc, toast, render, runFlow, choiceHtml, bindChoices, doneScreen, val, todayISO, ICON, sheet, openTest: () => W.openTest(), waterTab: (t) => W.waterTab(t) };
 M.init(ctx);
 W.init(ctx);
+L.init(ctx);
 
 /* ------------------------------------------------------------------- boot */
 async function onSession(session) {
@@ -583,7 +610,7 @@ async function onSession(session) {
     render();
   } else {
     state.user = null;
-    state.tanks = []; state.equipment = []; state.tasks = []; state.logs = []; state.badges = []; state.strips = []; state.params = []; state.tests = []; state.testValues = [];
+    state.tanks = []; state.equipment = []; state.tasks = []; state.logs = []; state.badges = []; state.strips = []; state.params = []; state.tests = []; state.testValues = []; state.livestock = []; state.media = [];
     renderLogin();
   }
 }

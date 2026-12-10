@@ -40,6 +40,7 @@ export const db = {
 
   logs: () => fetchAll("aq_task_logs", "done_at"),
   addLogs: (rows) => sb.from("aq_task_logs").insert(rows).select().then(must),
+  updateLog: (id, row) => sb.from("aq_task_logs").update(row).eq("id", id).select().single().then(must),
   deleteLog: (id) => sb.from("aq_task_logs").delete().eq("id", id).then(must),
 
   badges: () => fetchAll("aq_badges", "earned_at"),
@@ -57,7 +58,19 @@ export const db = {
   addTest: (row) => sb.from("aq_tests").insert(row).select().single().then(must),
   deleteTest: (id) => sb.from("aq_tests").delete().eq("id", id).then(must),
   testValues: () => fetchAll("aq_test_values", "created_at"),
+  updateTest: (id, row) => sb.from("aq_tests").update(row).eq("id", id).select().single().then(must),
+  updateTestValue: (id, row) => sb.from("aq_test_values").update(row).eq("id", id).select().single().then(must),
+  deleteTestValue: (id) => sb.from("aq_test_values").delete().eq("id", id).then(must),
   addTestValues: (rows) => sb.from("aq_test_values").insert(rows).select().then(must),
+
+  livestock: () => fetchAll("aq_livestock", "created_at"),
+  addLivestock: (row) => sb.from("aq_livestock").insert(row).select().single().then(must),
+  updateLivestock: (id, row) => sb.from("aq_livestock").update(row).eq("id", id).select().single().then(must),
+  deleteLivestock: (id) => sb.from("aq_livestock").delete().eq("id", id).then(must),
+  media: () => fetchAll("aq_filter_media", "level"),
+  addMedia: (row) => sb.from("aq_filter_media").insert(row).select().single().then(must),
+  updateMedia: (id, row) => sb.from("aq_filter_media").update(row).eq("id", id).select().single().then(must),
+  deleteMedia: (id) => sb.from("aq_filter_media").delete().eq("id", id).then(must),
 
   async uploadPhoto(file, userId, tankId) {
     const blob = await resizeImage(file, 1400);

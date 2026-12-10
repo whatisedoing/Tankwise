@@ -36,8 +36,8 @@ a{color:inherit}
 .hero::before{content:'';position:absolute;left:0;right:0;top:0;height:110px;background:linear-gradient(var(--bg) 22%,transparent);z-index:1;pointer-events:none}
 .hero .t{position:absolute;left:20px;top:22px;z-index:2}
 .hero h1{font-size:32px}
-.hero .date{font-size:13px;color:var(--muted);margin-top:2px}
-.pill{position:absolute;left:20px;top:84px;z-index:2;background:rgba(241,236,246,.13);border:1px solid rgba(241,236,246,.28);backdrop-filter:blur(6px);color:var(--ink);padding:7px 13px;border-radius:30px;font-size:12.5px;font-weight:700;display:flex;gap:6px;align-items:center}
+.hero .date{font-size:13px;color:var(--muted);margin-top:6px}
+.pill{position:absolute;left:20px;top:96px;z-index:2;background:rgba(241,236,246,.13);border:1px solid rgba(241,236,246,.28);backdrop-filter:blur(6px);color:var(--ink);padding:7px 13px;border-radius:30px;font-size:12.5px;font-weight:700;display:flex;gap:6px;align-items:center}
 .gear{position:absolute;right:16px;top:18px;z-index:2;width:42px;height:42px;border-radius:50%;background:rgba(241,236,246,.13);border:1px solid rgba(241,236,246,.28);display:grid;place-items:center;backdrop-filter:blur(6px)}
 .gear svg{width:20px;height:20px;stroke:var(--ink);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
@@ -242,3 +242,26 @@ label.check input{width:22px;height:22px;accent-color:#AFBB7E}
 .st-ok{background:rgba(175,187,126,.25);color:#C9D79A}
 .st-low{background:rgba(147,120,188,.3);color:#D0BDF0}
 .st-high{background:rgba(212,130,92,.28);color:#F0A27E}
+
+/* ---- stage 4 ---- */
+.testbtn{width:100%;flex:none;min-height:104px}
+.addtask{margin-top:22px;width:100%}
+.choices + .addtask,.card.empty + .addtask{margin-top:22px}
+.btn.sm{min-height:38px;padding:8px 14px;font-size:14px}
+.dtrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dtrow .dsel{flex:1 1 100%}
+.tsel{flex:1;min-width:0;padding-left:10px;padding-right:6px}
+.tcolon{font-weight:800;color:var(--muted)}
+.qty{min-width:34px;height:34px;border-radius:12px;background:var(--line);display:grid;place-items:center;font-weight:800;font-size:15px}
+.level{margin-bottom:10px}
+.lvhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.mrow{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;background:rgba(255,255,255,.04);border:0;border-radius:12px;padding:10px 12px;margin-top:6px;color:var(--ink);font-weight:600}
+.mrow small{display:block;color:var(--muted);font-weight:500;font-size:12px}
+.iconbtn.sm{width:34px;height:34px;font-size:20px;font-weight:700;background:var(--card);margin-left:0}
+.colrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0}
+.colrow label{min-width:130px;font-weight:600}
+.colrow .sws{display:flex;gap:8px;flex-wrap:wrap}
+.colrow .sws button{width:30px;height:30px;border-radius:50%;border:2px solid transparent;cursor:pointer}
+.colrow .sws button.on{border-color:#F1ECF6;box-shadow:0 0 0 2px var(--bg) inset}
+.item .end svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
+.nav a span{font-size:11px}

@@ -8,6 +8,9 @@ export const CATS = {
   filter: { label: "Filter care", color: "#D4825C", weight: 0.25, hint: "Rinsing and replacing filter media" },
   care: { label: "Plants and upkeep", color: "#E394CF", weight: 0.2, hint: "Trimming, glass, fertiliser, checks" },
 };
+export const PALETTE = ["#A86BE0", "#C2D65A", "#D4825C", "#E394CF", "#E0C48A", "#5FC2B0", "#7FB2E5", "#E8707F"];
+const DEFAULT_COLORS = { water: "#A86BE0", testing: "#C2D65A", filter: "#D4825C", care: "#E394CF" };
+export function setColors(map) { for (const k of Object.keys(DEFAULT_COLORS)) CATS[k].color = (map && map[k]) || DEFAULT_COLORS[k]; }
 export const CAT_KEYS = ["water", "testing", "filter", "care"];
 
 export const SUGGESTED = [

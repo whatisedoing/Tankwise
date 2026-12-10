@@ -2,6 +2,7 @@
 import { db } from "./db.js";
 import * as K from "./colour.js";
 import * as M from "./maint.js";
+import * as DT from "./dt.js";
 
 let C = null;
 export function init(ctx) { C = ctx; }
@@ -88,9 +89,9 @@ export function waterTab(t) {
   }).join("");
   const hist = tests.slice(0, 40).map((x) => {
     const vals = (byTest[x.id] || []).map((v) => `${esc(v.param_name)} ${K.fmtValue(+v.value)}`).join(" - ");
-    return `<div class="item"><div>${new Date(x.tested_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}<div class="sub">${vals || "No values"}${x.notes ? " - " + esc(x.notes) : ""}</div></div><button class="iconbtn" data-act="del-test" data-id="${x.id}" aria-label="Delete test">${C.ICON.x}</button></div>`;
+    return `<button class="item" style="text-align:left;width:100%" data-act="edit-test" data-id="${x.id}"><div>${DT.fmtDateTime(x.tested_at)}<div class="sub">${vals || "No values"}${x.notes ? " - " + esc(x.notes) : ""}</div></div><span class="end">${C.ICON.edit}</span></button>`;
   }).join("");
-  return `${buttons}<div class="rgrid">${cards}</div><div class="section-title">Past tests</div><div class="list">${hist}</div>`;
+  return `${buttons}<div class="rgrid">${cards}</div><div class="section-title">Past tests</div><p class="hint" style="margin:0 2px 8px">Tap a test to edit or delete it.</p><div class="list">${hist}</div>`;
 }
 
 export async function onAct(act, a) {
@@ -98,6 +99,7 @@ export async function onAct(act, a) {
   if (act === "strips") return openStrips(), true;
   if (act === "new-strip") return flowStrip(null), true;
   if (act === "edit-strip") return flowStrip(a.dataset.id), true;
+  if (act === "edit-test") return editTest(a.dataset.id), true;
   if (act === "del-test") {
     if (!confirm("Delete this water test?")) return true;
     try {
@@ -239,7 +241,7 @@ export function openTest() {
   const t = C.activeTank();
   if (!t) { C.toast("Add a tank first", true); return; }
   if (!st().strips.length) { C.toast("Let's set up a test strip first"); flowStrip(null, openTest); return; }
-  const nowLocal = () => { const x = new Date(); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
+  const nowLocal = () => DT.localInputValue();
   const d = { strip_id: st().strips[st().strips.length - 1].id, rgbs: {}, values: {}, white: null, mode: null, active: null, when: nowLocal(), notes: "" };
   const photo = { cur: null };
   const steps = [];
@@ -291,10 +293,10 @@ export function openTest() {
     html: (x) => {
       const ps = paramsOf(x.strip_id).filter((p) => Number.isFinite(x.values[p.id]));
       return `<h2>Check the readings</h2><div class="review">${ps.map((p) => { const s = K.status(x.values[p.id], p); const [lab, cls] = STAT[s]; return `<div class="r"><span>${esc(p.name)}</span><span>${K.fmtValue(x.values[p.id])} ${esc(p.unit || "")} ${lab ? `<em class="stchip ${cls}">${lab}</em>` : ""}</span></div>`; }).join("")}</div>
-      <div class="field"><label>When</label><input class="input" id="w-when" type="datetime-local" max="${nowLocal()}" value="${esc(x.when)}"></div>
+      <div class="field"><label>When</label>${DT.dateTimeField("w-when", x.when, C.todayISO())}</div>
       <div class="field"><label>Notes</label><textarea class="textarea" id="w-notes" placeholder="Anything odd about this test">${esc(x.notes)}</textarea></div>`;
     },
-    collect: (r, x) => { x.when = C.val(r, "w-when") || x.when; x.notes = C.val(r, "w-notes"); },
+    collect: (r, x) => { x.when = DT.readDateTime(r, "w-when") || x.when; x.notes = C.val(r, "w-notes"); },
   });
 
   C.runFlow({
@@ -314,4 +316,53 @@ export function openTest() {
         [{ label: "See results", fn: () => { close(); location.hash = "#/stats/water"; } }, { label: "Done", cls: "ghost", fn: close }]);
     },
   });
+}
+
+/* ------------------------------------------------------------ edit a saved test */
+function editTest(id) {
+  const x = st().tests.find((y) => y.id === id);
+  if (!x) return;
+  const vals = st().testValues.filter((v) => v.test_id === id);
+  const s2 = C.sheet("");
+  s2.root.innerHTML = `<div class="top"><button class="x" data-x aria-label="Close">${C.ICON.x}</button><h2 style="font-size:22px">Edit water test</h2></div><div class="body">
+    <div class="field"><label>When</label>${DT.dateTimeField("t-when", DT.toLocalValue(x.tested_at), C.todayISO())}</div>
+    <div class="section-title">Readings</div><p class="hint" style="margin:0 2px 8px">Clear a box to remove that reading.</p>
+    ${vals.map((v) => `<div class="prow"><div class="pn"><b>${esc(v.param_name)}</b><small>${esc(v.unit || "")}</small></div><input class="input pv" data-vid="${v.id}" type="number" step="any" inputmode="decimal" value="${esc(v.value)}"></div>`).join("") || `<div class="card empty">No readings.</div>`}
+    <div class="field" style="margin-top:14px"><label>Notes</label><textarea class="textarea" id="t-notes">${esc(x.notes || "")}</textarea></div>
+    <button class="btn danger" id="t-del" style="margin-top:6px">Delete this test</button></div>
+    <div class="foot"><button class="btn ghost" data-x2>Cancel</button><button class="btn primary" id="t-save">Save changes</button></div>`;
+  s2.root.querySelector("[data-x]").onclick = s2.close;
+  s2.root.querySelector("[data-x2]").onclick = s2.close;
+  s2.root.querySelector("#t-save").onclick = async (ev) => {
+    const r = s2.root;
+    ev.target.disabled = true;
+    try {
+      const when = new Date(DT.readDateTime(r, "t-when") || DT.toLocalValue(x.tested_at));
+      const up = await db.updateTest(x.id, { tested_at: when.toISOString(), notes: C.val(r, "t-notes").trim() || null });
+      st().tests = st().tests.map((y) => (y.id === x.id ? up : y));
+      for (const inp of r.querySelectorAll("[data-vid]")) {
+        const v = vals.find((q) => q.id === inp.dataset.vid);
+        if (inp.value === "") { await db.deleteTestValue(v.id); st().testValues = st().testValues.filter((q) => q.id !== v.id); }
+        else if (parseFloat(inp.value) !== +v.value) { const nv = await db.updateTestValue(v.id, { value: parseFloat(inp.value) }); st().testValues = st().testValues.map((q) => (q.id === nv.id ? nv : q)); }
+      }
+      s2.close(); C.render(); C.toast("Saved");
+    } catch (e) { C.toast(e.message || "Could not save", true); ev.target.disabled = false; }
+  };
+  s2.root.querySelector("#t-del").onclick = async () => {
+    if (!confirm("Delete this water test?")) return;
+    try {
+      await db.deleteTest(x.id);
+      st().tests = st().tests.filter((y) => y.id !== x.id); st().testValues = st().testValues.filter((y) => y.test_id !== x.id);
+      s2.close(); C.render(); C.toast("Test deleted");
+    } catch (e) { C.toast(e.message || "Could not delete", true); }
+  };
+}
+
+// Latest readings, shown on a tank's page.
+export function tankSection(t) {
+  const tests = st().tests.filter((x) => x.tank_id === t.id).sort((a, b) => new Date(b.tested_at) - new Date(a.tested_at));
+  const last = tests[0];
+  const vals = last ? st().testValues.filter((v) => v.test_id === last.id) : [];
+  return `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Water tests</span><a class="btn secondary sm" href="#/stats/water" style="text-decoration:none;display:inline-flex;align-items:center">All</a></div>
+  ${last ? `<div class="card"><div class="sub" style="margin-bottom:8px">Latest - ${DT.fmtDateTime(last.tested_at)}</div><div class="rgrid">${vals.map((v) => `<div class="rcard"><div class="rn">${esc(v.param_name)}</div><div class="rv">${K.fmtValue(+v.value)}<small>${esc(v.unit || "")}</small></div></div>`).join("")}</div></div>` : `<div class="card empty">No water tests for this tank yet.</div>`}`;
 }

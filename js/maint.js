@@ -1,6 +1,7 @@
 // Maintenance: tasks, reminders, health rings, streaks, badges and the daily log.
 import { db } from "./db.js";
 import * as T from "./tasks.js";
+import * as DT from "./dt.js";
 
 let C = null; // context handed over by app.js
 export function init(ctx) { C = ctx; }
@@ -72,7 +73,7 @@ function scheduleText(t) {
   if (t.schedule_type === "none") return "No schedule";
   if (t.schedule_type === "since_last") return `${t.interval_days} day${t.interval_days === 1 ? "" : "s"} after last done`;
   const e = t.repeat_every || 1;
-  const time = t.time_of_day ? " at " + t.time_of_day.slice(0, 5) : "";
+  const time = t.time_of_day ? " at " + DT.fmtClock(t.time_of_day) : "";
   if (t.repeat_unit === "week") {
     const wd = (t.weekdays || []).map((d) => WDN[d]).join(", ");
     return `${e === 1 ? "Every week" : `Every ${e} weeks`}${wd ? " on " + wd : ""}${time}`;
@@ -98,7 +99,7 @@ export function homeComing() {
   if (!h.items.length) return `<div class="card empty">No tasks yet. Tap Maintenance to set up your routine.</div>`;
   const rows = h.items.filter((x) => x.st.kind !== "ok" || x.st.dd >= -3).slice(0, 6);
   if (!rows.length) return `<div class="card empty">Nothing due in the next few days.</div>`;
-  return `<div class="list">${rows.map(({ task, st: s }) => `<div class="item">${catDot(task.category)}<div>${esc(task.name)}<div class="sub ${s.kind === "overdue" ? "over" : ""}">${whenText(s)}${task.remind && task.time_of_day ? " - " + task.time_of_day.slice(0, 5) : ""}</div></div><button class="btn secondary done-btn" data-act="quick-done" data-id="${task.id}">Done</button></div>`).join("")}</div>`;
+  return `<div class="list">${rows.map(({ task, st: s }) => `<div class="item">${catDot(task.category)}<div>${esc(task.name)}<div class="sub ${s.kind === "overdue" ? "over" : ""}">${whenText(s)}${task.remind && task.time_of_day ? " - " + DT.fmtClock(task.time_of_day) : ""}</div></div><button class="btn secondary done-btn" data-act="quick-done" data-id="${task.id}">Done</button></div>`).join("")}</div>`;
 }
 
 export function afterRender() {
@@ -138,7 +139,7 @@ function tabTasks(t) {
   const h = health(t.id);
   const stOf = (id) => h.items.find((x) => x.task.id === id)?.st;
   return `<div style="display:flex;gap:10px;margin-bottom:14px"><button class="btn primary" data-act="new-task">New task</button><button class="btn secondary" data-act="setup-tasks">Add suggestions</button></div>
-  ${list.length ? `<div class="list">${list.map((x) => { const s = stOf(x.id); return `<button class="item" style="text-align:left;width:100%" data-act="edit-task" data-id="${x.id}">${catDot(x.category)}<div>${esc(x.name)}<div class="sub">${esc(scheduleText(x))}${x.remind && x.schedule_type !== "none" ? " - reminder on" : ""}</div></div><span class="end ${s?.kind === "overdue" ? "over" : ""}">${s ? whenText(s) : ""}</span></button>`; }).join("")}</div>` : `<div class="card empty">No tasks for this tank yet.</div>`}`;
+  ${list.length ? `<div class="list">${list.map((x) => { const s = stOf(x.id); return `<a class="item" href="#/tasks/${x.id}">${catDot(x.category)}<div>${esc(x.name)}<div class="sub">${esc(scheduleText(x))}${x.remind && x.schedule_type !== "none" ? " - reminder on" : ""}</div></div><span class="end ${s?.kind === "overdue" ? "over" : ""}">${s ? whenText(s) : ""}</span></a>`; }).join("")}</div>` : `<div class="card empty">No tasks for this tank yet.</div>`}`;
 }
 
 function tabBadges() {
@@ -170,11 +171,11 @@ function tabLog(t) {
     if (!g || g.key !== key) { g = { key, date: l.done_at, rows: [] }; groups.push(g); }
     g.rows.push(l);
   }
-  return groups.map((g) => `<div class="section-title">${dayLabel(g.date)}</div><div class="list">${g.rows.map((l) => {
-    const time = new Date(l.done_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const extra = [l.amount_pct ? l.amount_pct + "% changed" : "", l.notes || ""].filter(Boolean).join(" - ");
-    return `<div class="item">${catDot(l.category)}<div>${esc(l.task_name)}<div class="sub">${time}${extra ? " - " + esc(extra) : ""}</div></div><button class="iconbtn" data-act="del-log" data-id="${l.id}" aria-label="Delete entry">${C.ICON.x}</button></div>`;
-  }).join("")}</div>`).join("");
+  return `<p class="hint" style="margin:0 2px 4px">Tap an entry to edit or delete it.</p>` + groups.map((g) => `<div class="section-title">${dayLabel(g.date)}</div><div class="list">${g.rows.map((l) => logRow(l)).join("")}</div>`).join("");
+}
+function logRow(l) {
+  const extra = [l.amount_pct ? l.amount_pct + "% changed" : "", l.notes || ""].filter(Boolean).join(" - ");
+  return `<button class="item" style="text-align:left;width:100%" data-act="edit-log" data-id="${l.id}">${catDot(l.category)}<div>${esc(l.task_name)}<div class="sub">${DT.fmtTime(l.done_at)}${extra ? " - " + esc(extra) : ""}</div></div><span class="end">${C.ICON.edit}</span></button>`;
 }
 
 export function pageTasks() {
@@ -204,9 +205,12 @@ export async function logTestingTasks(tankId, iso) {
 export async function onAct(act, a) {
   if (act === "maintenance") return openMaintenance(), true;
   if (act === "setup-tasks") return flowSuggested(), true;
-  if (act === "new-task") return flowTask(), true;
+  if (act === "new-task") return flowTask(null, null, a.dataset.id), true;
   if (act === "edit-task") return flowTask(a.dataset.id), true;
+  if (act === "task-done") return quickDone(a.dataset.id), true;
+  if (act === "delete-task") return deleteTaskById(a.dataset.id), true;
   if (act === "quick-done") return quickDone(a.dataset.id), true;
+  if (act === "edit-log") return editLog(a.dataset.id), true;
   if (act === "del-log") return delLog(a.dataset.id), true;
   return false;
 }
@@ -224,6 +228,7 @@ async function delLog(id) {
 async function quickDone(id) {
   const task = st().tasks.find((x) => x.id === id);
   if (!task) return;
+  if (task.category === "testing") { C.openTest(); return; }
   try {
     const rows = await db.addLogs([{ tank_id: task.tank_id, task_id: task.id, task_name: task.name, category: task.category, done_at: new Date().toISOString() }]);
     st().logs.push(...rows);
@@ -237,35 +242,38 @@ async function quickDone(id) {
 function openMaintenance() {
   const t = tank();
   if (!t) { C.toast("Add a tank first", true); return; }
-  const tasks = tankTasks(t.id).filter((x) => x.is_active);
-  if (!tasks.length) { flowSuggested(true); return; }
+  const all = tankTasks(t.id).filter((x) => x.is_active);
+  if (!all.length) { flowSuggested(true); return; }
+  const tasks = all.filter((x) => x.category !== "testing"); // water tests are logged by the test screen
   const h = health(t.id);
   const stateOf = {}; h.items.forEach((x) => (stateOf[x.task.id] = x.st));
-  const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-  const data = { picked: new Set(tasks.filter((x) => ["overdue", "due"].includes(stateOf[x.id]?.kind)).map((x) => x.id)), when: nowLocal(), amount: "", notes: "", before: h.overall };
+  const data = { picked: new Set(tasks.filter((x) => ["overdue", "due"].includes(stateOf[x.id]?.kind)).map((x) => x.id)), when: DT.localInputValue(), amount: "", notes: "", before: h.overall };
   const sorted = tasks.slice().sort((a, b) => (stateOf[a.id]?.dueAt || 0) - (stateOf[b.id]?.dueAt || 0));
+  const testDue = h.items.find((x) => x.task.category === "testing" && x.st.kind !== "ok");
 
   const steps = [
-    { html: (d) => `<h2>What did you do?</h2><p class="lead">Tick everything you finished. Tasks that are due are already ticked.</p>
-      <div class="choices one">${sorted.map((x) => { const s = stateOf[x.id]; return `<button class="choice ${d.picked.has(x.id) ? "sel" : ""}" data-v="${x.id}">${esc(x.name)}<small>${s ? whenText(s) : "Log any time"}</small></button>`; }).join("")}</div>
-      <div class="chips"><button class="chipbtn" data-newtask>+ New task</button><button class="chipbtn" data-wtest>Test water with a strip</button></div>`,
+    { html: (d) => `<h2>Maintenance</h2>
+      <button class="bigbtn b-olive testbtn" data-wtest>Test water<small>${testDue ? "Due now - read a strip from a photo" : "Read a strip from a photo"}</small>${C.ICON.flask}</button>
+      <div class="section-title" style="margin-top:26px">Or log what you did</div>
+      ${sorted.length ? `<div class="choices one">${sorted.map((x) => { const s = stateOf[x.id]; return `<button class="choice ${d.picked.has(x.id) ? "sel" : ""}" data-v="${x.id}">${esc(x.name)}<small>${s ? whenText(s) : "Log any time"}</small></button>`; }).join("")}</div>` : `<div class="card empty">No other tasks yet.</div>`}
+      <button class="btn ghost addtask" data-newtask>+ New task</button>`,
       bind: (r, d) => {
         r.querySelectorAll(".choice").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.v; d.picked.has(id) ? d.picked.delete(id) : d.picked.add(id); b.classList.toggle("sel"); }));
         r.querySelector("[data-wtest]").onclick = () => { r.remove(); document.body.style.overflow = ""; C.openTest(); };
-        r.querySelector("[data-newtask]").onclick = () => { r.closest(".sheet").remove(); flowTask(null, openMaintenance); };
+        r.querySelector("[data-newtask]").onclick = () => { r.remove(); document.body.style.overflow = ""; flowTask(null, openMaintenance); };
       },
-      validate: (d) => (d.picked.size ? null : "Pick at least one task") },
+      validate: (d) => (d.picked.size ? null : "Pick at least one task, or tap Test water") },
     { html: (d) => {
         const water = sorted.some((x) => d.picked.has(x.id) && x.category === "water");
         return `<h2>A few details</h2><p class="lead">All optional.</p>
         ${water ? `<div class="field"><label>Water changed (%)</label><input class="input" id="m-amt" type="number" inputmode="decimal" min="0" max="100" placeholder="25" value="${esc(d.amount)}"></div>` : ""}
-        <div class="field"><label>When</label><input class="input" id="m-when" type="datetime-local" max="${nowLocal()}" value="${esc(d.when)}"></div>
+        <div class="field"><label>When</label>${DT.dateTimeField("m-when", d.when, C.todayISO())}</div>
         <div class="field"><label>Notes</label><textarea class="textarea" id="m-notes" placeholder="Anything worth remembering">${esc(d.notes)}</textarea></div>`;
       },
-      collect: (r, d) => { d.amount = C.val(r, "m-amt"); d.when = C.val(r, "m-when") || d.when; d.notes = C.val(r, "m-notes"); } },
+      collect: (r, d) => { d.amount = C.val(r, "m-amt"); d.when = DT.readDateTime(r, "m-when") || d.when; d.notes = C.val(r, "m-notes"); } },
     { nextLabel: "Log it", html: (d) => `<h2>Log these?</h2><p class="lead">Check, then save.</p><div class="review">
       ${sorted.filter((x) => d.picked.has(x.id)).map((x) => `<div class="r"><span>${esc(x.name)}</span><span>${x.category === "water" && d.amount ? esc(d.amount) + "%" : "done"}</span></div>`).join("")}
-      <div class="r"><span>When</span><span>${new Date(d.when).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span></div></div>` },
+      <div class="r"><span>When</span><span>${DT.fmtDateTime(d.when)}</span></div></div>` },
   ];
 
   C.runFlow({
@@ -320,15 +328,15 @@ function flowSuggested(thenLog) {
 }
 
 /* ------------------------------------------------------------ task editor */
-function flowTask(id, after) {
-  const t = tank();
+function flowTask(id, after, tankId) {
+  const t = tankId ? st().tanks.find((x) => x.id === tankId) : tank();
   const existing = id ? st().tasks.find((x) => x.id === id) : null;
   if (!t && !existing) { C.toast("Add a tank first", true); return; }
   const d = existing ? {
     name: existing.name, category: existing.category, type: existing.schedule_type, days: existing.interval_days || 7,
     every: existing.repeat_every || 1, unit: existing.repeat_unit || "week", weekdays: [...(existing.weekdays || [])],
-    anchor: existing.anchor_date || C.todayISO(), time: (existing.time_of_day || "09:00").slice(0, 5), remind: existing.remind,
-  } : { name: "", category: "water", type: "since_last", days: 7, every: 1, unit: "week", weekdays: [], anchor: C.todayISO(), time: "09:00", remind: true };
+    anchor: existing.anchor_date || C.todayISO(), time: (existing.time_of_day || "09:00").slice(0, 5), remind: existing.remind, equipment_id: existing.equipment_id || "",
+  } : { name: "", category: "water", type: "since_last", days: 7, every: 1, unit: "week", weekdays: [], anchor: C.todayISO(), time: "09:00", remind: true, equipment_id: "" };
 
   const collectSched = (r, x) => {
     if (x.type === "since_last") x.days = Math.max(1, parseInt(C.val(r, "t-days"), 10) || 7);
@@ -337,15 +345,16 @@ function flowTask(id, after) {
       x.unit = C.val(r, "t-unit") || x.unit;
       x.anchor = C.val(r, "t-anchor") || x.anchor;
     }
-    if (x.type !== "none") { x.time = C.val(r, "t-time") || x.time; const rm = r.querySelector("#t-remind"); if (rm) x.remind = rm.checked; }
+    if (x.type !== "none") { x.time = DT.readTimeField(r, "t-time") || x.time; const rm = r.querySelector("#t-remind"); if (rm) x.remind = rm.checked; }
   };
 
   const steps = [
     { html: (x) => `<h2>${existing ? "Edit task" : "New task"}</h2><p class="lead">What is it, and what kind of care is it?</p>
       <div class="field"><label>Name</label><input class="input" id="t-name" placeholder="Water change 25%" value="${esc(x.name)}"></div>
-      <div class="field"><label>Category</label>${C.choiceHtml(T.CAT_KEYS.map((k) => [k, T.CATS[k].label, T.CATS[k].hint]), x.category)}</div>`,
+      <div class="field"><label>Category</label>${C.choiceHtml(T.CAT_KEYS.map((k) => [k, T.CATS[k].label, T.CATS[k].hint]), x.category)}</div>
+      ${(st().equipment.filter((e) => e.tank_id === (existing ? existing.tank_id : t.id))).length ? `<div class="field"><label>Related equipment (optional)</label><select class="select" id="t-eq"><option value="">None</option>${st().equipment.filter((e) => e.tank_id === (existing ? existing.tank_id : t.id)).map((e) => `<option value="${e.id}" ${x.equipment_id === e.id ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select></div>` : ""}`,
       bind: (r, x) => C.bindChoices(r, (v) => (x.category = v)),
-      collect: (r, x) => (x.name = C.val(r, "t-name")), validate: (x) => (x.name.trim() ? null : "Give the task a name") },
+      collect: (r, x) => { x.name = C.val(r, "t-name"); x.equipment_id = C.val(r, "t-eq"); }, validate: (x) => (x.name.trim() ? null : "Give the task a name") },
     { html: (x) => `<h2>How should it repeat?</h2><p class="lead">This drives the reminders and your tank health.</p>${C.choiceHtml([
         ["since_last", "Days after last done", "For example 7 days after the last water change"],
         ["repeat", "On a schedule", "For example every Saturday morning"],
@@ -353,8 +362,8 @@ function flowTask(id, after) {
       bind: (r, x, c) => C.bindChoices(r, (v) => { x.type = v; setTimeout(c.next, 160); }) },
     { html: (x) => {
         if (x.type === "none") return `<h2>No schedule</h2><p class="lead">It will not count toward your rings or send reminders. You can still log it from Maintenance any time.</p>`;
-        const timeBlock = `<div class="grid2"><div class="field"><label>Time of day</label><input class="input" id="t-time" type="time" value="${esc(x.time)}"></div>
-          <div class="field"><label>Reminder</label><label class="check"><input type="checkbox" id="t-remind" ${x.remind ? "checked" : ""}> Remind me</label></div></div>`;
+        const timeBlock = `<div class="field"><label>Time of day</label>${DT.timeField("t-time", x.time)}</div>
+          <div class="field"><label class="check"><input type="checkbox" id="t-remind" ${x.remind ? "checked" : ""}> Remind me</label></div>`;
         if (x.type === "since_last") return `<h2>How many days?</h2><p class="lead">It is due this many days after you last did it.</p>
           <div class="field"><input class="input" id="t-days" type="number" inputmode="numeric" min="1" value="${esc(x.days)}"></div>
           <div class="chips">${[3, 7, 14, 28, 90].map((n) => `<button class="chipbtn" data-n="${n}">${n}</button>`).join("")}</div>${timeBlock}`;
@@ -384,7 +393,7 @@ function flowTask(id, after) {
 
   function rowOf(x) {
     const base = { name: x.name.trim(), category: x.category, schedule_type: x.type, remind: x.type === "none" ? false : x.remind,
-      interval_days: null, repeat_every: 1, repeat_unit: null, weekdays: null, anchor_date: null, time_of_day: null };
+      interval_days: null, repeat_every: 1, repeat_unit: null, weekdays: null, anchor_date: null, time_of_day: null, equipment_id: x.equipment_id || null };
     if (x.type === "since_last") Object.assign(base, { interval_days: x.days, time_of_day: x.time || null });
     if (x.type === "repeat") {
       const wd = x.unit === "week" ? (x.weekdays.length ? x.weekdays : [new Date(x.anchor + "T00:00:00").getDay()]) : null;
@@ -406,4 +415,81 @@ function flowTask(id, after) {
     done: (root, saved, close) => C.doneScreen(root, existing ? "Task updated" : "Task added", `${esc(saved.name)}: ${esc(scheduleText(saved))}.`,
       [{ label: "Done", fn: () => { close(); if (after) after(); } }, ...(existing ? [] : [{ label: "Add another", cls: "ghost", fn: () => { close(); flowTask(null, after); } }])]),
   });
+}
+
+/* ------------------------------------------------------------ edit a log entry */
+function editLog(id) {
+  const l = st().logs.find((x) => x.id === id);
+  if (!l) return;
+  const tasks = tankTasks(l.tank_id).filter((x) => x.category !== "testing" || x.id === l.task_id);
+  const s = C.sheet("");
+  s.root.innerHTML = `<div class="top"><button class="x" data-x aria-label="Close">${C.ICON.x}</button><h2 style="font-size:22px">Edit entry</h2></div><div class="body">
+    <div class="field"><label>Task</label><select class="select" id="e-task">${l.task_id && tasks.find((x) => x.id === l.task_id) ? "" : `<option value="">${esc(l.task_name)} (task removed)</option>`}${tasks.map((x) => `<option value="${x.id}" ${x.id === l.task_id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+    <div class="field"><label>When</label>${DT.dateTimeField("e-when", DT.toLocalValue(l.done_at), C.todayISO())}</div>
+    <div class="field"><label>Water changed (%) - for water changes</label><input class="input" id="e-amt" type="number" inputmode="decimal" min="0" max="100" value="${esc(l.amount_pct ?? "")}"></div>
+    <div class="field"><label>Notes</label><textarea class="textarea" id="e-notes">${esc(l.notes || "")}</textarea></div>
+    <button class="btn danger" id="e-del" style="margin-top:6px">Delete this entry</button></div>
+    <div class="foot"><button class="btn ghost" data-x2>Cancel</button><button class="btn primary" id="e-save">Save changes</button></div>`;
+  s.root.querySelector("[data-x]").onclick = s.close;
+  s.root.querySelector("[data-x2]").onclick = s.close;
+  s.root.querySelector("#e-save").onclick = async (ev) => {
+    const r = s.root;
+    const task = st().tasks.find((x) => x.id === C.val(r, "e-task"));
+    const when = new Date(DT.readDateTime(r, "e-when") || DT.toLocalValue(l.done_at));
+    const amt = C.val(r, "e-amt");
+    ev.target.disabled = true;
+    try {
+      const row = { done_at: when.toISOString(), amount_pct: amt === "" ? null : Number(amt), notes: C.val(r, "e-notes").trim() || null };
+      if (task) Object.assign(row, { task_id: task.id, task_name: task.name, category: task.category });
+      const up = await db.updateLog(l.id, row);
+      st().logs = st().logs.map((x) => (x.id === l.id ? up : x));
+      await syncBadges();
+      s.close(); C.render(); C.toast("Saved");
+    } catch (e) { C.toast(e.message || "Could not save", true); ev.target.disabled = false; }
+  };
+  s.root.querySelector("#e-del").onclick = async () => {
+    if (!confirm("Delete this log entry?")) return;
+    try { await db.deleteLog(l.id); st().logs = st().logs.filter((x) => x.id !== l.id); s.close(); C.render(); C.toast("Entry deleted"); }
+    catch (e) { C.toast(e.message || "Could not delete", true); }
+  };
+}
+
+/* ------------------------------------------------------------ linked pages */
+export function pageTask(id) {
+  const x = st().tasks.find((y) => y.id === id);
+  if (!x) return `<a class="back" href="#/tasks">&larr; Tasks</a><div class="pad"><div class="card empty" style="margin-top:12px">That task was not found.</div></div>`;
+  const tk = st().tanks.find((t) => t.id === x.tank_id);
+  const eq = x.equipment_id && st().equipment.find((e) => e.id === x.equipment_id);
+  const it = health(x.tank_id).items.find((i) => i.task.id === x.id);
+  const logs = tankLogs(x.tank_id).filter((l) => l.task_id === x.id).sort((a, b) => new Date(b.done_at) - new Date(a.done_at)).slice(0, 30);
+  const last = it?.st.last ? `${DT.fmtDay(it.st.last)}, ${DT.fmtTime(it.st.last)}` : "Never";
+  const stat = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  return `<a class="back" href="#/tasks">&larr; Tasks</a>
+  <div class="pagehead"><div><h1>${esc(x.name)}</h1><div class="sub">${esc(T.CATS[x.category]?.label || "")}</div></div><button class="btn secondary" data-act="edit-task" data-id="${x.id}">Edit</button></div>
+  <div class="pad"><div class="card" style="margin-top:10px"><div class="stats">
+    ${stat("Schedule", esc(scheduleText(x)))}${stat("Status", it ? esc(whenText(it.st)) : "Not scheduled")}${stat("Last done", esc(last))}${stat("Reminder", x.remind && x.schedule_type !== "none" ? "On" : "Off")}</div></div>
+  <div class="section-title">Belongs to</div><div class="list">
+    ${tk ? `<a class="item" href="#/tanks/${tk.id}"><span class="dot"></span><div>${esc(tk.name)}<div class="sub">Tank</div></div><span class="end">&rsaquo;</span></a>` : ""}
+    ${eq ? `<a class="item" href="#/equip/${eq.id}"><span class="dot" style="background:var(--orchid)"></span><div>${esc(eq.name)}<div class="sub">Related equipment</div></div><span class="end">&rsaquo;</span></a>` : ""}</div>
+  <div style="margin-top:16px"><button class="btn primary" data-act="task-done" data-id="${x.id}">${x.category === "testing" ? "Test water now" : "Mark done now"}</button></div>
+  <div class="section-title">History</div>${logs.length ? `<div class="list">${logs.map(logRow).join("")}</div>` : `<div class="card empty">Not logged yet.</div>`}
+  <div class="section-title">Danger zone</div><button class="btn danger" data-act="delete-task" data-id="${x.id}">Delete this task</button></div>`;
+}
+
+// Tasks and recent log, shown on a tank's page.
+export function tankSection(t) {
+  const h = health(t.id);
+  const stOf = (id) => h.items.find((i) => i.task.id === id)?.st;
+  const tasks = tankTasks(t.id);
+  const recent = tankLogs(t.id).slice().sort((a, b) => new Date(b.done_at) - new Date(a.done_at)).slice(0, 5);
+  return `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Tasks</span><button class="btn secondary sm" data-act="new-task" data-id="${t.id}">Add</button></div>
+  ${tasks.length ? `<div class="list">${tasks.map((x) => { const s2 = stOf(x.id); return `<a class="item" href="#/tasks/${x.id}">${catDot(x.category)}<div>${esc(x.name)}<div class="sub">${esc(scheduleText(x))}</div></div><span class="end ${s2?.kind === "overdue" ? "over" : ""}">${s2 ? whenText(s2) : ""}</span></a>`; }).join("")}</div>` : `<div class="card empty">No tasks for this tank yet.</div>`}
+  <div class="section-title">Recent activity</div>${recent.length ? `<div class="list">${recent.map(logRow).join("")}</div>` : `<div class="card empty">Nothing logged yet.</div>`}`;
+}
+
+export async function deleteTaskById(id) {
+  const x = st().tasks.find((y) => y.id === id);
+  if (!x || !confirm(`Delete "${x.name}"? Past log entries are kept.`)) return;
+  try { await db.deleteTask(id); st().tasks = st().tasks.filter((y) => y.id !== id); location.hash = "#/tasks"; C.render(); C.toast("Task deleted"); }
+  catch (e) { C.toast(e.message || "Could not delete", true); }
 }
