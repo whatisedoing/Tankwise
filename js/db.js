@@ -45,6 +45,20 @@ export const db = {
   badges: () => fetchAll("aq_badges", "earned_at"),
   addBadges: (rows) => sb.from("aq_badges").upsert(rows, { onConflict: "user_id,badge_key", ignoreDuplicates: true }).then(must),
 
+  stripTypes: () => fetchAll("aq_strip_types", "created_at"),
+  addStripType: (row) => sb.from("aq_strip_types").insert(row).select().single().then(must),
+  updateStripType: (id, row) => sb.from("aq_strip_types").update(row).eq("id", id).select().single().then(must),
+  deleteStripType: (id) => sb.from("aq_strip_types").delete().eq("id", id).then(must),
+  stripParams: () => fetchAll("aq_strip_params", "sort_order"),
+  addStripParams: (rows) => sb.from("aq_strip_params").insert(rows).select().then(must),
+  updateStripParam: (id, row) => sb.from("aq_strip_params").update(row).eq("id", id).select().single().then(must),
+  deleteStripParam: (id) => sb.from("aq_strip_params").delete().eq("id", id).then(must),
+  tests: () => fetchAll("aq_tests", "tested_at"),
+  addTest: (row) => sb.from("aq_tests").insert(row).select().single().then(must),
+  deleteTest: (id) => sb.from("aq_tests").delete().eq("id", id).then(must),
+  testValues: () => fetchAll("aq_test_values", "created_at"),
+  addTestValues: (rows) => sb.from("aq_test_values").insert(rows).select().then(must),
+
   async uploadPhoto(file, userId, tankId) {
     const blob = await resizeImage(file, 1400);
     const path = `${userId}/${tankId}/${Date.now()}.jpg`;

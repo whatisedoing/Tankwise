@@ -112,14 +112,13 @@ export function afterRender() {
 
 /* ------------------------------------------------------------------- stats */
 export function pageStats(tab = "health") {
-  const tabs = [["health", "Health"], ["tasks", "Tasks"], ["badges", "Badges"], ["log", "Log"]];
+  const tabs = [["health", "Health"], ["water", "Water"], ["badges", "Badges"]];
   const t = tank();
   const head = `<div class="pagehead"><div><h1>Stats</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div></div>
   <div class="pad"><div class="tabs">${tabs.map(([k, l]) => `<a href="#/stats/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
   if (!t) return head + `<div class="card empty">Add a tank to see its health.</div></div>`;
-  if (tab === "tasks") return head + tabTasks(t) + "</div>";
+  if (tab === "water") return head + C.waterTab(t) + "</div>";
   if (tab === "badges") return head + tabBadges() + "</div>";
-  if (tab === "log") return head + tabLog(t) + "</div>";
   return head + tabHealth(t) + "</div>";
 }
 
@@ -178,6 +177,29 @@ function tabLog(t) {
   }).join("")}</div>`).join("");
 }
 
+export function pageTasks() {
+  const t = tank();
+  const head = `<div class="pagehead"><div><h1>Tasks</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div></div><div class="pad">`;
+  return head + (t ? tabTasks(t) : `<div class="card empty">Add a tank to schedule tasks.</div>`) + "</div>";
+}
+export function pageLog() {
+  const t = tank();
+  const head = `<div class="pagehead"><div><h1>Log</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div></div><div class="pad">`;
+  return head + (t ? tabLog(t) : `<div class="card empty">Add a tank to start a log.</div>`) + "</div>";
+}
+
+// Called after a water test is saved: counts as doing the tank's testing tasks.
+export async function logTestingTasks(tankId, iso) {
+  const tasks = tankTasks(tankId).filter((x) => x.is_active && x.category === "testing" && x.schedule_type !== "none");
+  if (tasks.length) {
+    const rows = await db.addLogs(tasks.map((x) => ({ tank_id: tankId, task_id: x.id, task_name: x.name, category: "testing", done_at: iso })));
+    st().logs.push(...rows);
+  }
+  const fresh = await syncBadges();
+  C.render();
+  return fresh;
+}
+
 /* ------------------------------------------------------------- click router */
 export async function onAct(act, a) {
   if (act === "maintenance") return openMaintenance(), true;
@@ -226,9 +248,10 @@ function openMaintenance() {
   const steps = [
     { html: (d) => `<h2>What did you do?</h2><p class="lead">Tick everything you finished. Tasks that are due are already ticked.</p>
       <div class="choices one">${sorted.map((x) => { const s = stateOf[x.id]; return `<button class="choice ${d.picked.has(x.id) ? "sel" : ""}" data-v="${x.id}">${esc(x.name)}<small>${s ? whenText(s) : "Log any time"}</small></button>`; }).join("")}</div>
-      <div class="chips"><button class="chipbtn" data-newtask>+ New task</button></div>`,
+      <div class="chips"><button class="chipbtn" data-newtask>+ New task</button><button class="chipbtn" data-wtest>Test water with a strip</button></div>`,
       bind: (r, d) => {
         r.querySelectorAll(".choice").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.v; d.picked.has(id) ? d.picked.delete(id) : d.picked.add(id); b.classList.toggle("sel"); }));
+        r.querySelector("[data-wtest]").onclick = () => { r.remove(); document.body.style.overflow = ""; C.openTest(); };
         r.querySelector("[data-newtask]").onclick = () => { r.closest(".sheet").remove(); flowTask(null, openMaintenance); };
       },
       validate: (d) => (d.picked.size ? null : "Pick at least one task") },

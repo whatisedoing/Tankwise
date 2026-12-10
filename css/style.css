@@ -208,3 +208,37 @@ label.check input{width:22px;height:22px;accent-color:#AFBB7E}
 .stats.hs .stat{padding:12px}
 .stats.hs .stat .k{font-size:10px}
 .newgems{margin-bottom:22px}
+
+/* ---- stage 3 ---- */
+.photobtn{display:flex;align-items:center;justify-content:center;min-height:52px;border:1.5px dashed var(--line);border-radius:16px;color:var(--ink);font-weight:600;cursor:pointer;margin-bottom:12px;background:rgba(255,255,255,.03)}
+.padwrap canvas{width:100%;height:auto;border-radius:14px;display:block;touch-action:manipulation;cursor:crosshair}
+.padwrap:empty{display:none}
+.hint.warn{color:#F0A27E}
+.plist{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.prow{display:flex;align-items:center;gap:12px;background:var(--card);border:1.5px solid transparent;border-radius:16px;padding:10px 12px}
+.prow.on{border-color:#C2D65A}
+.prow .sw{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);flex:none}
+.prow .pn{flex:1;display:flex;flex-direction:column}
+.prow .pn small{color:var(--muted);font-size:12px}
+.prow .pv{width:96px;min-height:44px;padding:8px 10px;text-align:right}
+.prow2{background:var(--card);border-radius:16px;padding:12px;margin-bottom:12px}
+.ptabs{margin-top:12px}
+.chipbtn .cnt{opacity:.7;font-size:12px;margin-left:4px}
+.swlist{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.swchip{display:inline-flex;align-items:center;gap:8px;background:var(--card);border-radius:20px;padding:4px 6px 4px 6px;font-size:14px;font-weight:600}
+.swchip i{width:22px;height:22px;border-radius:50%;border:2px solid var(--line)}
+.swchip button{background:none;border:0;color:var(--muted);width:24px;height:24px;cursor:pointer}
+.addsw{display:flex;align-items:center;gap:10px;margin-top:6px}
+.addsw.off{opacity:.45}
+.addsw i{width:40px;height:40px;border-radius:50%;border:2px solid var(--line);flex:none}
+.addsw .input{flex:1}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.rcard{background:var(--card);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:4px}
+.rcard .rn{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.rcard .rv{font-size:26px;font-weight:800}
+.rcard .rv small{font-size:13px;font-weight:600;color:var(--muted);margin-left:4px}
+.rcard .rd{font-size:12px;color:var(--muted)}
+.stchip{display:inline-block;align-self:flex-start;font-size:11px;font-weight:700;padding:2px 9px;border-radius:12px;font-style:normal}
+.st-ok{background:rgba(175,187,126,.25);color:#C9D79A}
+.st-low{background:rgba(147,120,188,.3);color:#D0BDF0}
+.st-high{background:rgba(212,130,92,.28);color:#F0A27E}
