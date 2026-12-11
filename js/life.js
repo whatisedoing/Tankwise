@@ -3,9 +3,10 @@ import { db } from "./db.js";
 import * as U from "./units.js";
 import * as T from "./tasks.js";
 import * as DT from "./dt.js";
+import * as Care from "./care.js";
 
 let C = null;
-export function init(ctx) { C = ctx; }
+export function init(ctx) { C = ctx; Care.init(ctx, (k, t, pre) => flowStock(k, t, pre)); }
 const st = () => C.state;
 const esc = (s) => C.esc(s);
 
@@ -88,7 +89,7 @@ export function pageLife(tab = "fish") {
   const t = C.activeTank();
   if (!TABS.find((x) => x[0] === tab)) tab = "fish";
   const head = `<div class="pagehead"><div><h1>Fish and plants</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div>${t ? `<button class="btn primary" data-act="new-stock" data-kind="${kindsOfTab(tab)[0]}">Add</button>` : ""}</div>
-  <div class="pad"><div class="tabs">${TABS.map(([k, l]) => `<a href="#/life/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
+  <div class="pad"><div class="tabs">${TABS.map(([k, l]) => `<a href="#/life/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div><a class="item" href="#/guide" style="margin-bottom:12px"><div>Species guide<div class="sub">Care notes for common fish, shrimp and plants</div></div><span class="end">&rsaquo;</span></a>`;
   if (!t) return head + `<div class="card empty">Add a tank first.</div></div>`;
   const list = stockIn(t.id).filter((x) => kindsOfTab(tab).includes(x.kind));
   if (!list.length) return head + `<div class="card empty">Nothing here yet. Tap Add to log ${tab === "fish" ? "your first fish" : tab === "plants" ? "a plant" : "shrimp, snails or anything else"}.</div></div>`;
@@ -110,6 +111,7 @@ export function pageStock(id) {
   <div class="pagehead"><div><h1>${esc(x.name)}</h1><div class="sub">${esc(x.species || kindName(x.kind))}</div></div><button class="btn secondary" data-act="edit-stock" data-id="${x.id}">Edit</button></div>
   <div class="pad">${coverOf(x.id) ? `<div class="card" style="padding:0;overflow:hidden;margin-top:10px"><div class="detail-photo"><img data-path="${esc(coverOf(x.id).path)}" alt=""></div></div>` : ""}<div class="card" style="margin-top:10px"><div class="stats">${stat("Quantity", x.quantity)}${stat("In tank for", esc(inTank(x)))}${stat("Added", esc(prettyDate(x.added_on)))}${stat("Age", esc(x.age_note || "-"))}</div></div>
   ${block("Behaviour", x.behaviour)}${block("Health issues", x.health_issues)}${block("Notes", x.notes)}
+  ${Care.careCard(x)}
   ${photoSection(x)}
   <div class="section-title">Lives in</div><div class="list"><a class="item" href="#/tanks/${x.tank_id}"><span class="dot"></span><div>${esc(tankName(x.tank_id))}<div class="sub">Tank</div></div><span class="end">&rsaquo;</span></a></div>
   ${mates.length ? `<div class="section-title">Tank mates</div><div class="list">${mates.map(stockRow).join("")}</div>` : ""}
@@ -141,14 +143,16 @@ const readStock = (r, d) => {
 const stockRow2 = (d) => ({ tank_id: d.tank_id, kind: d.kind, name: d.name.trim(), species: d.species.trim() || null, quantity: Math.max(0, parseInt(d.quantity, 10) || 0), added_on: d.added_on || null, age_note: d.age_note.trim() || null, behaviour: d.behaviour.trim() || null, health_issues: d.health_issues.trim() || null, notes: d.notes.trim() || null });
 const blankStock = (tankId, kind) => ({ tank_id: tankId, kind, name: "", species: "", quantity: 1, added_on: C.todayISO(), age_note: "", behaviour: "", health_issues: "", notes: "" });
 
-export function flowStock(kind, tankId) {
+export function flowStock(kind, tankId, pre) {
   if (!st().tanks.length) { C.toast("Add a tank first", true); return; }
   const d = blankStock(tankId || C.activeTank()?.id || st().tanks[0].id, kind || "fish");
+  if (pre) Object.assign(d, pre);
   const steps = [
     { html: (x) => `<h2>What are you adding?</h2><p class="lead">Pick the closest match.</p>${C.choiceHtml(KINDS.map(([v, l]) => [v, l]), x.kind)}`,
       bind: (r, x, c) => C.bindChoices(r, (v) => { x.kind = v; setTimeout(c.next, 160); }) },
-    { html: (x) => `<h2>Which one?</h2><p class="lead">You can log each species once and set the quantity.</p>${fieldsHtml(x)}
+    { html: (x) => `<h2>Which one?</h2><p class="lead">Start typing to pick from the species guide, or enter your own.</p>${fieldsHtml(x)}<datalist id="spl">${Care.optionsFor(x.kind)}</datalist>
       ${st().tanks.length > 1 ? `<div class="field"><label>Tank</label><select class="select" id="l-tank">${st().tanks.map((t) => `<option value="${t.id}" ${t.id === x.tank_id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></div>` : ""}`,
+      bind: (r, x) => { const n = r.querySelector("#l-name"); n.setAttribute("list", "spl"); n.addEventListener("change", () => { const sp = Care.findByName(n.value); if (!sp) return; const spc = r.querySelector("#l-species"); if (spc && !spc.value) spc.value = sp.sci; x.kind = sp.kind; }); },
       collect: (r, x) => { readStock(r, x); if (r.querySelector("#l-tank")) x.tank_id = C.val(r, "l-tank"); }, validate: (x) => (x.name.trim() ? null : "Give it a name") },
     { html: (x) => `<h2>A few details</h2><p class="lead">All optional. You can edit any of this later.</p>${detailHtml(x)}`, collect: readStock },
     { html: (x) => `<h2>Add a photo?</h2><p class="lead">Optional. You can add more later from its page.</p>
@@ -156,6 +160,7 @@ export function flowStock(kind, tankId) {
       bind: (r, x, c) => { const inp = r.querySelector("#f-photo"); r.querySelector("#pb").onclick = () => inp.click(); inp.onchange = () => { if (inp.files.length) { x.photoFiles = [...inp.files]; c.redraw(); } }; } },
     { nextLabel: "Save", html: (x) => `<h2>Looks good?</h2><div class="review"><div class="r"><span>Name</span><span>${esc(x.name)}</span></div><div class="r"><span>Type</span><span>${esc(kindName(x.kind))}</span></div><div class="r"><span>Quantity</span><span>${esc(x.quantity)}</span></div><div class="r"><span>Tank</span><span>${esc(tankName(x.tank_id))}</span></div><div class="r"><span>Added</span><span>${esc(prettyDate(x.added_on))}</span></div><div class="r"><span>Photos</span><span>${x.photoFiles?.length || "None"}</span></div></div>` },
   ];
+  if (pre) steps.shift();
   C.runFlow({
     steps, data: d,
     save: async (x) => { const row = await db.addLivestock(stockRow2(x)); st().livestock.push(row); if (x.photoFiles?.length) await addPhotos(row.id, x.photoFiles, x.added_on); C.render(); return row; },

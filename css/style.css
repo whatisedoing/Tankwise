@@ -298,3 +298,10 @@ label.check input{width:22px;height:22px;accent-color:#AFBB7E}
 .bigphoto{border-radius:18px;overflow:hidden;margin-bottom:14px;background:var(--line)}
 .bigphoto img{width:100%;max-height:58vh;object-fit:contain;display:block;background:#1d0f27}
 @media (min-width:900px){.pgrid{grid-template-columns:repeat(5,1fr)}}
+
+/* -------------------------------------------------------------- species guide */
+.stchip.st-ok{background:rgba(175,187,126,.22);color:#C9D79A}
+.stchip.st-info{background:rgba(255,255,255,.1);color:var(--muted)}
+.item.crow{align-items:flex-start}
+.item.crow .stchip{align-self:center}
+.gtabs a{font-size:13px}

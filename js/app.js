@@ -9,6 +9,7 @@ import * as T from "./tasks.js";
 import * as DT from "./dt.js";
 import * as CAL from "./calendar.js";
 import * as P from "./push.js";
+import * as Care from "./care.js";
 
 /* ------------------------------------------------------------------ state */
 const state = {
@@ -162,6 +163,7 @@ function pageTank(id) {
   <div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Equipment</span><button class="btn secondary" style="padding:8px 14px;min-height:38px;font-size:14px" data-act="new-equip" data-id="${t.id}">Add</button></div>
   ${eq.length ? `<div class="list">${eq.map((e) => `<a class="item" href="#/equip/${e.id}"><span class="dot" style="background:var(--orchid)"></span><div>${esc(e.name)}<div class="sub">${esc(kindLabel(e.kind))}${e.brand ? " - " + esc(e.brand) : ""}${e.model ? " " + esc(e.model) : ""}</div></div><span class="end">&rsaquo;</span></a>`).join("")}</div>` : `<div class="card empty">No equipment logged for this tank yet.</div>`}
   ${L.tankSection(t)}${M.tankSection(t)}${W.tankSection(t)}
+  <div class="section-title">Advice</div><button class="btn secondary" data-act="ask-advice" data-kind="tank" data-id="${t.id}">Ask for advice about this tank</button>
   <div class="section-title">Danger zone</div><button class="btn danger" data-act="delete-tank" data-id="${t.id}">Delete this tank</button>
   <div class="version">${esc(APP_NAME)} v${esc(APP_VERSION)}</div></div>`;
 }
@@ -228,6 +230,7 @@ function render() {
   else if (page === "tanks" && id) { html = pageTank(id); active = "tanks"; }
   else if (page === "tanks") html = pageTanks();
   else if (page === "life") html = L.pageLife(id);
+  else if (page === "guide") html = Care.pageGuide(id), active = "life";
   else if (page === "stock") { html = L.pageStock(id); active = "life"; }
   else if (page === "equip") { html = L.pageEquip(id); active = "tanks"; }
   else if (page === "tasks" && id) html = M.pageTask(id);
@@ -240,6 +243,7 @@ function render() {
   $app.innerHTML = shell(html, active);
   hydratePhotos();
   M.afterRender();
+  Care.afterRender();
   P.maybeSync(state);
 }
 
@@ -250,6 +254,7 @@ document.addEventListener("click", async (ev) => {
   const a = ev.target.closest("[data-act]");
   if (!a || !state.user) return;
   const act = a.dataset.act;
+  if (Care.onAct(act, a)) return;
   if (await CAL.onAct(act, a)) return;
   if (await M.onAct(act, a)) return;
   if (await W.onAct(act, a)) return;
