@@ -74,6 +74,10 @@ export const db = {
   addLivestock: (row) => sb.from("aq_livestock").insert(row).select().single().then(must),
   updateLivestock: (id, row) => sb.from("aq_livestock").update(row).eq("id", id).select().single().then(must),
   deleteLivestock: (id) => sb.from("aq_livestock").delete().eq("id", id).then(must),
+  speciesEdits: () => sb.from("aq_species_edits").select("*").limit(1000).then(must),
+  saveSpeciesEdit: (row) => sb.from("aq_species_edits").upsert(row, { onConflict: "user_id,species_id" }).select().single().then(must),
+  deleteSpeciesEdit: (id) => sb.from("aq_species_edits").delete().eq("species_id", id).then(must),
+
   photos: () => fetchAll("aq_photos", "created_at"),
   addPhoto: (row) => sb.from("aq_photos").insert(row).select().single().then(must),
   updatePhoto: (id, row) => sb.from("aq_photos").update(row).eq("id", id).select().single().then(must),

@@ -77,7 +77,7 @@ const equipFor = (tankId) => state.equipment.filter((e) => e.tank_id === tankId)
 
 async function loadAll() {
   const [tanks, equipment, settings] = await Promise.all([db.tanks(), db.equipment(), db.settings()]);
-  await Promise.all([M.load(), W.load(), L.load(), P.refresh()]);
+  await Promise.all([M.load(), W.load(), L.load(), P.refresh(), Care.load()]);
   state.tanks = tanks;
   state.equipment = equipment;
   if (settings) state.settings = { units: { ...U.DEFAULT_UNITS, ...settings.units }, active_tank_id: settings.active_tank_id, cat_colors: settings.cat_colors || null, remind_time: settings.remind_time || "09:00", ha_webhook_url: settings.ha_webhook_url || "" };
