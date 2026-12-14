@@ -19,7 +19,8 @@ const actLabel = (a) => (ACTIONS.find((x) => x[0] === a) || [0, a])[1];
 const today = () => C.todayISO();
 
 export const basketCount = (e) => e.trays || 4;
-const mediaAt = (e, level) => st().media.filter((m) => m.equipment_id === e.id && m.level === level);
+const mediaAt = (e, level) => st().media.filter((m) => m.equipment_id === e.id && m.level === level && !m.removed_on);
+const pastAt = (e, level) => st().media.filter((m) => m.equipment_id === e.id && m.level === level && m.removed_on).sort((a, b) => b.removed_on.localeCompare(a.removed_on));
 const posTitle = (lv) => (lv === 0 ? "Coarse sponge" : "Basket " + lv);
 const daysSince = (iso) => Math.round((new Date(today() + "T00:00:00") - new Date(iso + "T00:00:00")) / T.DAY);
 const ago = (iso) => { if (!iso) return "never recorded"; const d = daysSince(iso); return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 60 ? d + " days ago" : Math.round(d / 30) + " months ago"; };
@@ -54,13 +55,10 @@ export function filterSvg(e, { mini = false } = {}) {
       const bh = hh / ms.length;
       fill = `<clipPath id="${id}c${lv}"><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="9"/></clipPath><g clip-path="url(#${id}c${lv})">${ms.map((m, i) => `<rect x="${x}" y="${y + i * bh}" width="${w}" height="${bh + 0.5}" fill="${colOf(m)}"/>`).join("")}${lv === 0 || ms.some((m) => /sponge|foam/i.test(m.media_type || "")) ? `<g fill="#000" opacity=".13">${Array.from({ length: Math.floor(hh / 16) * 3 }, (_, i) => `<circle cx="${x + 10 + ((i * 17) % (w - 14))}" cy="${y + 8 + ((i * 23) % (hh - 12))}" r="${2 + (i % 3)}"/>`).join("")}</g>` : ""}</g><rect x="${x}" y="${y}" width="${w}" height="${hh}" rx="9" fill="none" stroke="${stroke}" stroke-width="${stt ? 3 : 1.6}"/>`;
     }
-    const first = ms[0] ? colOf(ms[0]) : "#3a2550", txt = dark(first) ? "#F1ECF6" : "#2a1a38";
     const label = ms.length ? ms.map((m) => m.name).join(", ") : "Empty";
-    const lines = label.length > 22 ? [label.slice(0, 21) + "...", ""] : [label];
     const badgeX = lv === 0 ? x + w / 2 : x + 20, badgeY = lv === 0 ? y + 24 : y + hh / 2;
     return `<g class="rgn" data-act="basket" data-id="${e.id}" data-level="${lv}" role="button" tabindex="0" aria-label="${esc(posTitle(lv))}: ${esc(label)}">${fill}
-      <circle cx="${badgeX}" cy="${badgeY}" r="11" fill="#2C5AA0"/><text x="${badgeX}" y="${badgeY + 4.5}" text-anchor="middle" font-size="12.5" font-weight="800" fill="#fff">${lv === 0 ? "S" : lv}</text>
-      ${lv === 0 ? `<text transform="translate(${x + w / 2 + 4} ${y + hh / 2 + 10}) rotate(-90)" text-anchor="middle" font-size="11" font-weight="700" fill="${txt}">${esc(ms.length ? label.slice(0, 26) : "Coarse sponge")}</text>` : `<text x="${x + 38}" y="${y + hh / 2 + 4}" font-size="${hh < 50 ? 10 : 11.5}" font-weight="700" fill="${txt}">${esc(lines[0])}</text>`}</g>`;
+      <circle cx="${badgeX}" cy="${badgeY}" r="11" fill="#2C5AA0" stroke="#fff" stroke-opacity=".35"/><text x="${badgeX}" y="${badgeY + 4.5}" text-anchor="middle" font-size="12.5" font-weight="800" fill="#fff">${lv === 0 ? "S" : lv}</text></g>`;
   };
   if (coarse) g += region(0, 64, top, 52, bottom - top);
   for (let i = 0; i < n; i++) g += region(i + 1, bx, top + i * (h + gap), bw, h);
@@ -68,7 +66,6 @@ export function filterSvg(e, { mini = false } = {}) {
   const body = `<path d="M52 98 V62 Q52 40 76 40 H224 Q248 40 248 62 V98 Z" fill="#4a306a" stroke="#7a5b97" stroke-width="1.6"/>
     <rect x="92" y="14" width="34" height="28" rx="6" fill="#573A72" stroke="#7a5b97"/><rect x="174" y="14" width="34" height="28" rx="6" fill="#573A72" stroke="#7a5b97"/>
     <rect x="40" y="66" width="13" height="34" rx="5" fill="#9378BC"/><rect x="247" y="66" width="13" height="34" rx="5" fill="#9378BC"/>
-    <text x="150" y="76" text-anchor="middle" font-size="12" font-weight="800" fill="#C9B7DA" letter-spacing=".08em">${esc((e.brand || "").toUpperCase())} ${esc(e.model || "")}</text>
     <rect x="48" y="98" width="204" height="10" rx="4" fill="#6b4a88"/>
     <rect x="52" y="108" width="196" height="298" rx="22" fill="#2f1d42" stroke="#7a5b97" stroke-width="1.8"/>${feet}`;
   if (mini) return `<svg class="minifilter" viewBox="40 8 220 412" aria-hidden="true">${body}${coarse ? miniBand(e, 0, 64, 52, top, bottom - top) : ""}${Array.from({ length: n }, (_, i) => miniBand(e, i + 1, bx, bw, top + i * (h + gap), h)).join("")}</svg>`;
@@ -80,6 +77,10 @@ function miniBand(e, lv, x, w, y, h) {
 }
 
 /* ------------------------------------------------------- equipment page */
+function legend(e) {
+  const types = [...new Set(st().media.filter((m) => m.equipment_id === e.id && !m.removed_on).map((m) => m.media_type || "Other"))];
+  return `<div class="legend2">${types.length ? types.map((k) => `<span><i style="background:${MEDIA_COL[k] || MEDIA_COL.Other}"></i>${esc(k)}</span>`).join("") : "<span>No media recorded yet</span>"}</div>`;
+}
 export function miniOf(e) { return e.kind === "filter" ? filterSvg(e, { mini: true }) : kindIcon(e.kind); }
 export function kindIcon(k) {
   const p = {
@@ -107,7 +108,7 @@ export function equipSection(e) {
     <div class="fside"><p class="hint" style="margin:0 0 8px">Tap the coarse sponge or any basket to see what is in it, its history and its photos.</p>
     <div class="sub" style="margin-bottom:6px">Baskets</div><div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><button class="iconbtn sm" data-act="tray-rm" data-id="${e.id}" aria-label="Fewer baskets">&minus;</button><b>${n}</b><button class="iconbtn sm" data-act="tray-add" data-id="${e.id}" aria-label="More baskets">+</button></div>
     <label class="check" style="min-height:36px"><input type="checkbox" data-coarse="${e.id}" ${e.has_coarse ? "checked" : ""}> Coarse sponge column</label>
-    <div class="legend2">${["Activated carbon", "Purigen", "Ceramic rings", "Coarse sponge", "Filter floss", "Phosphate remover"].map((k) => `<span><i style="background:${MEDIA_COL[k]}"></i>${k}</span>`).join("")}</div></div></div>
+    ${legend(e)}</div></div>
   <div class="list" style="margin-top:10px">${pos.map(row).join("")}</div>
   ${st().media.some((m) => m.equipment_id === e.id && m.level > n) ? `<p class="hint warn">Some media sits above basket ${n}. Add baskets to see it.</p>` : ""}`;
 }
@@ -115,14 +116,21 @@ export function equipSection(e) {
 /* ----------------------------------------------------------- basket sheet */
 function historyOf(e, lv) {
   const items = [];
-  st().mediaChanges.filter((m) => m.equipment_id === e.id && m.level === lv).forEach((m) => items.push({ date: m.changed_on, kind: "change", m }));
-  const seen = new Set(items.map((i) => i.date));
-  mediaAt(e, lv).forEach((m) => { if (m.installed_on && !seen.has(m.installed_on)) items.push({ date: m.installed_on, kind: "install", m }); });
+  const ch = st().mediaChanges.filter((m) => m.equipment_id === e.id && m.level === lv);
+  ch.forEach((m) => items.push({ date: m.changed_on, kind: "change", m }));
+  const has = (d, name, acts) => ch.some((m) => m.changed_on === d && (m.media_name || "").toLowerCase() === (name || "").toLowerCase() && acts.includes(m.action));
+  st().media.filter((m) => m.equipment_id === e.id && m.level === lv).forEach((m) => {
+    if (m.installed_on && !has(m.installed_on, m.name, ["added", "replaced"])) items.push({ date: m.installed_on, kind: "install", m });
+    if (m.removed_on && !has(m.removed_on, m.name, ["removed", "replaced"])) items.push({ date: m.removed_on, kind: "removed", m });
+  });
   const byDay = {};
   st().attachments.filter((a) => a.equipment_id === e.id && a.level === lv).forEach((a) => (byDay[a.day] = byDay[a.day] || []).push(a));
   const days = [...new Set([...items.map((i) => i.date), ...Object.keys(byDay)])].sort().reverse();
   return days.map((d) => ({ date: d, items: items.filter((i) => i.date === d), photos: byDay[d] || [] }));
 }
+const histLine = (i) => i.kind === "change"
+  ? `<div>${i.m.action === "removed" ? `<span class="chg-rm">Removed</span>` : i.m.action === "added" ? `<span class="chg-add">Added</span>` : esc(actLabel(i.m.action))}${i.m.media_name ? " - " + esc(i.m.media_name) : ""}${i.m.note ? `<div class="sub">${esc(i.m.note)}</div>` : ""}</div>`
+  : i.kind === "install" ? `<div><span class="chg-add">Added</span> - ${esc(i.m.name)}</div>` : `<div><span class="chg-rm">Removed</span> - ${esc(i.m.name)}</div>`;
 
 export function openBasket(equipId, lv) {
   const e = st().equipment.find((x) => x.id === equipId);
@@ -133,10 +141,11 @@ export function openBasket(equipId, lv) {
     <div class="sub" style="margin-bottom:6px">${esc(e.name)} - last changed ${esc(ago(lastChanged(e, lv)))}</div>
     <div class="dsec">In it now</div>
     ${ms.length ? ms.map((m) => `<button class="mrow" data-media="${m.id}"><i class="mcol" style="background:${colOf(m)}"></i><span style="flex:1;text-align:left"><b>${esc(m.name)}</b><small>${esc(m.media_type || "")}${m.installed_on ? " - installed " + esc(C.prettyDate(m.installed_on)) : ""}${m.replace_every_days ? " - replace every " + m.replace_every_days + " days" : ""}</small></span><span class="end">${C.ICON.edit}</span></button>`).join("") : `<div class="sub">Nothing recorded here yet.</div>`}
+    ${pastAt(e, lv).length ? `<div class="dsec">Previously in it</div>${pastAt(e, lv).map((m) => `<div class="mrow" style="opacity:.8"><i class="mcol" style="background:${colOf(m)}"></i><span style="flex:1;text-align:left"><b>${esc(m.name)}</b><small>${esc(m.media_type || "")}${m.installed_on ? " - " + esc(C.prettyDate(m.installed_on)) : ""} to ${esc(C.prettyDate(m.removed_on))}</small></span></div>`).join("")}` : ""}
     <div class="row-btns" style="margin:10px 0 4px"><button class="btn secondary sm" data-addmedia>Add media</button><button class="btn primary sm" data-svc>Log a change</button><button class="btn ghost sm" data-addphoto>Add photos</button></div>
     <div class="dsec">History</div>
     ${hist.length ? hist.map((h) => `<div class="hrow"><div class="hd"><b>${esc(C.prettyDate(h.date))}</b><span class="sub">${esc(ago(h.date))}</span></div>
-      ${h.items.map((i) => i.kind === "change" ? `<div>${esc(actLabel(i.m.action))}${i.m.media_name ? " - " + esc(i.m.media_name) : ""}${i.m.note ? `<div class="sub">${esc(i.m.note)}</div>` : ""}</div>` : `<div>Installed - ${esc(i.m.name)}</div>`).join("")}
+      ${h.items.map(histLine).join("")}
       ${MD.thumbsHtml(h.photos)}</div>`).join("") : `<div class="sub">No history yet. Log a change and add a photo of the basket to start one.</div>`}</div>`;
   C.hydratePhotos();
   const q = (sel) => s.root.querySelector(sel);
@@ -157,29 +166,41 @@ export function openService(equipId, { tankId, logId = null, day = null, level =
   if (!e) { const fl = st().equipment.filter((x) => x.kind === "filter" && x.tank_id === (tankId || C.activeTank()?.id)); e = fl[0]; }
   if (!e) { C.toast("Add a filter to this tank first", true); return; }
   const n = basketCount(e), lvls = (e.has_coarse ? [0] : []).concat(Array.from({ length: n }, (_, i) => i + 1));
-  const pos = lvls.map((lv) => ({ lv, action: lv === level ? "replaced" : "none", name: "", type: "", note: "", files: [] }));
+  // items = new media going in (several allowed); out = ids of current media leaving
+  const pos = lvls.map((lv) => ({ lv, action: lv === level ? "replaced" : "none", items: [{ name: "", type: "" }], out: new Set(mediaAt(e, lv).map((m) => m.id)), note: "", files: [] }));
   const s = C.sheet("");
+  const NEW = ["replaced", "added"];
+  const typeOpts = (t) => `<option value="">Type</option>${MEDIA_TYPES.map((x) => `<option ${t === x ? "selected" : ""}>${x}</option>`).join("")}`;
+  const body = (p) => {
+    const cur = mediaAt(e, p.lv), showOut = ["replaced", "removed"].includes(p.action) && cur.length;
+    return `${showOut ? `<div class="sub" style="margin:2px 0">${p.action === "replaced" ? "Taking out (kept in the history)" : "Removing"}</div>${cur.map((m) => `<label class="check" style="min-height:32px"><input type="checkbox" data-out="${m.id}" ${p.out.has(m.id) ? "checked" : ""}> ${esc(m.name)}${m.media_type ? ` <span class="sub">(${esc(m.media_type)})</span>` : ""}</label>`).join("")}` : ""}
+      ${NEW.includes(p.action) ? `<div class="sub" style="margin:6px 0 2px">${p.action === "replaced" ? "Putting in" : "Adding"}${p.action === "replaced" && cur.length ? " (leave blank to put the same media back)" : ""}</div>${p.items.map((it, i) => `<div class="grid2 itrow" data-i="${i}"><input class="input nm" placeholder="Media name" value="${esc(it.name)}"><select class="select nt">${typeOpts(it.type)}</select></div>`).join("")}<button class="btn ghost sm addrow" type="button">+ Add another media type</button>` : ""}
+      <input class="input note" placeholder="Note (optional)" value="${esc(p.note)}"><button class="btn ghost sm ph" type="button">${p.files.length ? p.files.length + " photo" + (p.files.length === 1 ? "" : "s") : "Add photos of this basket"}</button>`;
+  };
   const card = (p) => `<div class="svc ${p.action !== "none" ? "on" : ""}" data-lv="${p.lv}"><div class="svch"><span class="bdg">${p.lv === 0 ? "S" : p.lv}</span><div style="flex:1;min-width:0"><b>${esc(posTitle(p.lv))}</b><div class="sub">${esc(mediaAt(e, p.lv).map((m) => m.name).join(", ") || "Empty")}</div></div>
     <select class="select act" aria-label="What was done">${ACTIONS.map(([v, l]) => `<option value="${v}" ${p.action === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-    <div class="svcb" ${p.action === "none" ? "hidden" : ""}>
-      <div class="grid2 newmedia" ${["replaced", "added"].includes(p.action) ? "" : "hidden"}><input class="input nm" placeholder="New media name" value="${esc(p.name)}"><select class="select nt"><option value="">Type</option>${MEDIA_TYPES.map((t) => `<option ${p.type === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-      <input class="input note" placeholder="Note (optional)" value="${esc(p.note)}"><button class="btn ghost sm ph">${p.files.length ? p.files.length + " photo" + (p.files.length === 1 ? "" : "s") : "Add photos of this basket"}</button></div></div>`;
+    <div class="svcb" ${p.action === "none" ? "hidden" : ""}>${body(p)}</div></div>`;
   s.root.innerHTML = `<div class="top"><button class="x" data-x aria-label="Close">${C.ICON.x}</button><h2 style="font-size:20px">Log a media change</h2></div><div class="body">
-    <p class="lead" style="margin-bottom:8px">${esc(e.name)}. Set what you did to each part, and add a photo of each basket after the change.</p>
+    <p class="lead" style="margin-bottom:8px">${esc(e.name)}. Set what you did to each part. Old media stays in the basket history, and a basket can hold several media types.</p>
     <div class="field"><label>Date</label><input class="input" id="sv-date" type="date" max="${today()}" value="${esc(day || today())}"></div>
     <div id="svc-list">${pos.map(card).join("")}</div></div>
     <div class="foot"><button class="btn ghost" data-x2>Cancel</button><button class="btn primary" id="sv-save">Save</button></div>`;
   const R = s.root;
   R.querySelector("[data-x]").onclick = s.close; R.querySelector("[data-x2]").onclick = s.close;
-  R.querySelectorAll(".svc").forEach((el) => {
-    const p = pos.find((x) => x.lv === +el.dataset.lv);
-    const sync = () => { el.classList.toggle("on", p.action !== "none"); el.querySelector(".svcb").hidden = p.action === "none"; el.querySelector(".newmedia").hidden = !["replaced", "added"].includes(p.action); };
-    el.querySelector(".act").onchange = (ev) => { p.action = ev.target.value; sync(); };
-    el.querySelector(".nm").oninput = (ev) => (p.name = ev.target.value);
-    el.querySelector(".nt").onchange = (ev) => (p.type = ev.target.value);
-    el.querySelector(".note").oninput = (ev) => (p.note = ev.target.value);
-    el.querySelector(".ph").onclick = async (ev) => { const f = await MD.pickFiles(); if (f.length) { p.files = f; if (p.action === "none") { p.action = "cleaned"; el.querySelector(".act").value = "cleaned"; sync(); } ev.target.textContent = f.length + " photo" + (f.length === 1 ? "" : "s"); } };
-  });
+  const wire = (el) => {
+    const p = pos.find((x) => x.lv === +el.dataset.lv), box = el.querySelector(".svcb");
+    const redraw = () => { el.classList.toggle("on", p.action !== "none"); box.hidden = p.action === "none"; box.innerHTML = body(p); wireBody(); };
+    const wireBody = () => {
+      box.querySelectorAll("[data-out]").forEach((c) => (c.onchange = () => (c.checked ? p.out.add(c.dataset.out) : p.out.delete(c.dataset.out))));
+      box.querySelectorAll(".itrow").forEach((r) => { const it = p.items[+r.dataset.i]; r.querySelector(".nm").oninput = (ev) => (it.name = ev.target.value); r.querySelector(".nt").onchange = (ev) => (it.type = ev.target.value); });
+      const ar = box.querySelector(".addrow"); if (ar) ar.onclick = () => { p.items.push({ name: "", type: "" }); redraw(); };
+      box.querySelector(".note").oninput = (ev) => (p.note = ev.target.value);
+      box.querySelector(".ph").onclick = async (ev) => { const f = await MD.pickFiles(); if (f.length) { p.files = f; if (p.action === "none") { p.action = "cleaned"; el.querySelector(".act").value = "cleaned"; redraw(); } else ev.target.textContent = f.length + " photo" + (f.length === 1 ? "" : "s"); } };
+    };
+    el.querySelector(".act").onchange = (ev) => { p.action = ev.target.value; redraw(); };
+    wireBody();
+  };
+  R.querySelectorAll(".svc").forEach(wire);
   R.querySelector("#sv-save").onclick = async (ev) => {
     const date = C.val(R, "sv-date") || today();
     const act = pos.filter((p) => p.action !== "none" || p.files.length);
@@ -192,19 +213,29 @@ export function openService(equipId, { tankId, logId = null, day = null, level =
         const [row] = await db.addLogs([{ tank_id: e.tank_id, task_id: null, task_name: "Filter service", category: "filter", done_at, notes: act.map((p) => posTitle(p.lv) + ": " + actLabel(p.action === "none" ? "cleaned" : p.action).toLowerCase()).join(", ") }]);
         st().logs.push(row); lid = row.id;
       }
-      const changes = [];
+      const changes = [], mk = (lv, action, name, type, note) => changes.push({ equipment_id: e.id, level: lv, log_id: lid, changed_on: date, action, media_name: name || null, media_type: type || null, note: note || null });
       for (const p of act) {
-        const act2 = p.action === "none" ? "cleaned" : p.action, here = mediaAt(e, p.lv), names = here.map((m) => m.name).join(", ");
-        let mediaName = p.name.trim() || names;
+        const act2 = p.action === "none" ? "cleaned" : p.action, here = mediaAt(e, p.lv), note = p.note.trim();
+        const typed = p.items.filter((i) => i.name.trim() || i.type);
+        const retire = async (list) => { for (const m of list) { const up = await db.updateMedia(m.id, { removed_on: date }); st().media = st().media.map((x) => (x.id === up.id ? up : x)); } };
+        const put = async (list) => { for (const i of list) { const nm = await db.addMedia({ equipment_id: e.id, level: p.lv, name: i.name.trim() || i.type, media_type: i.type || null, installed_on: date, replace_every_days: i.every || null }); st().media.push(nm); mk(p.lv, "added", nm.name, nm.media_type, note); } };
         if (act2 === "replaced") {
-          if (here.length === 1 && (p.name.trim() || p.type)) { const up = await db.updateMedia(here[0].id, { name: p.name.trim() || here[0].name, media_type: p.type || here[0].media_type, installed_on: date }); st().media = st().media.map((m) => (m.id === up.id ? up : m)); }
-          else if (!here.length && (p.name.trim() || p.type)) { const nm = await db.addMedia({ equipment_id: e.id, level: p.lv, name: p.name.trim() || p.type, media_type: p.type || null, installed_on: date }); st().media.push(nm); }
-          else for (const m of here) { const up = await db.updateMedia(m.id, { installed_on: date }); st().media = st().media.map((x) => (x.id === up.id ? up : x)); }
+          const out = here.filter((m) => p.out.has(m.id));
+          if (!out.length && !typed.length) throw new Error(`Pick what came out of ${posTitle(p.lv).toLowerCase()} or name what went in`);
+          await retire(out); out.forEach((m) => mk(p.lv, "removed", m.name, m.media_type, note));
+          // nothing typed: the same media goes back in, as a fresh install
+          await put(typed.length ? typed : out.map((m) => ({ name: m.name, type: m.media_type || "", every: m.replace_every_days })));
         } else if (act2 === "added") {
-          if (!p.name.trim() && !p.type) throw new Error(`Name the media you added to ${posTitle(p.lv).toLowerCase()}`);
-          const nm = await db.addMedia({ equipment_id: e.id, level: p.lv, name: p.name.trim() || p.type, media_type: p.type || null, installed_on: date }); st().media.push(nm); mediaName = nm.name;
-        } else if (act2 === "removed") { for (const m of here) { await db.deleteMedia(m.id); } st().media = st().media.filter((m) => !(m.equipment_id === e.id && m.level === p.lv)); }
-        changes.push({ equipment_id: e.id, level: p.lv, log_id: lid, changed_on: date, action: act2, media_name: mediaName || null, media_type: p.type || null, note: p.note.trim() || null });
+          if (!typed.length) throw new Error(`Name the media you added to ${posTitle(p.lv).toLowerCase()}`);
+          await put(typed);
+        } else if (act2 === "removed") {
+          const out = here.filter((m) => p.out.has(m.id));
+          if (!out.length) throw new Error(`Pick what you removed from ${posTitle(p.lv).toLowerCase()}`);
+          await retire(out); out.forEach((m) => mk(p.lv, "removed", m.name, m.media_type, note));
+        } else {
+          mk(p.lv, act2, here.map((m) => m.name).join(", "), null, note);
+          if (act2 === "cleaned" || act2 === "topped_up") for (const m of here) { /* a rinse resets nothing: install date stays */ }
+        }
       }
       st().mediaChanges.push(...(await db.addMediaChanges(changes)));
       for (const p of act) if (p.files.length) await MD.addAttachments({ tank_id: e.tank_id, day: date, log_id: lid, equipment_id: e.id, level: p.lv }, p.files);
@@ -229,7 +260,7 @@ export function editMedia(id, equipId, level) {
     <div class="grid2"><div class="field"><label>Installed on</label><input class="input" id="m-inst" type="date" max="${today()}" value="${esc(d.installed_on || "")}"></div>
     <div class="field"><label>Replace every (days)</label><input class="input" id="m-days" type="number" inputmode="numeric" min="1" placeholder="Optional" value="${esc(d.replace_every_days ?? "")}"></div></div>
     <div class="field"><label>Notes</label><textarea class="textarea" id="m-notes">${esc(d.notes || "")}</textarea></div>
-    ${m ? `<button class="btn danger" id="m-del">Remove this media</button>` : ""}</div>
+    ${m ? `<button class="btn danger" id="m-del">Mark as removed</button>` : ""}</div>
     <div class="foot"><button class="btn ghost" data-x2>Cancel</button><button class="btn primary" id="m-save">Save</button></div>`;
   s.root.querySelector("[data-x]").onclick = s.close; s.root.querySelector("[data-x2]").onclick = s.close;
   s.root.querySelector("#m-save").onclick = async (ev) => {
@@ -246,9 +277,13 @@ export function editMedia(id, equipId, level) {
   };
   const del = s.root.querySelector("#m-del");
   if (del) del.onclick = async () => {
-    if (!confirm("Remove this media?")) return;
-    try { await db.deleteMedia(m.id); st().media = st().media.filter((x) => x.id !== m.id); s.close(); C.render(); C.toast("Removed"); }
-    catch (er) { C.toast(er.message || "Could not remove", true); }
+    if (!confirm("Mark this media as removed? It stays in the basket history.")) return;
+    try {
+      const date = today(), up = await db.updateMedia(m.id, { removed_on: date });
+      st().media = st().media.map((x) => (x.id === m.id ? up : x));
+      st().mediaChanges.push(...(await db.addMediaChanges([{ equipment_id: m.equipment_id, level: m.level, changed_on: date, action: "removed", media_name: m.name, media_type: m.media_type || null }])));
+      s.close(); C.render(); C.toast("Marked as removed");
+    } catch (er) { C.toast(er.message || "Could not update", true); }
   };
 }
 

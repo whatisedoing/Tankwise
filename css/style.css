@@ -379,3 +379,5 @@ body:not(.comfy) .stat .v{font-size:15px}
 body:not(.comfy) .choice{padding:12px 14px;font-size:15px}
 body:not(.comfy) .input,body:not(.comfy) .select,body:not(.comfy) .textarea{font-size:15px;padding:10px 12px}
 body:not(.comfy) .sheet .body h2{font-size:24px}
+.chg-rm{color:#E39A8A;font-weight:700}.chg-add{color:#B7CF7A;font-weight:700}
+.itrow{margin-bottom:6px}
