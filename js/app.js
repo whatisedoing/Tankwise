@@ -230,13 +230,13 @@ function renderLogin(mode = "in") {
 /* ----------------------------------------------------------------- router */
 function route() {
   const h = (location.hash || "#/home").replace(/^#\/?/, "");
-  const [a, b] = h.split("/");
-  return { page: a || "home", id: b };
+  const [a, b, c] = h.split("/");
+  return { page: a || "home", id: b, sub: c };
 }
 
 function render() {
   if (!state.user) return;
-  const { page, id } = route();
+  const { page, id, sub } = route();
   let html = "", active = page;
   if (page === "home") html = pageHome();
   else if (page === "tanks" && id) { html = pageTank(id); active = "tanks"; }
@@ -249,7 +249,7 @@ function render() {
   else if (page === "log" && id === "calendar") html = CAL.pageCalendar(), active = "log";
   else if (page === "log") html = TL.pageLog();
   else if (page === "timeline") html = TL.pageTimeline(id), active = "tanks";
-  else if (page === "stats") html = M.pageStats(["health", "water", "badges"].includes(id) ? id : "health");
+  else if (page === "stats") html = M.pageStats(["health", "water", "badges"].includes(id) ? id : "health", sub);
   else if (page === "settings") html = pageSettings();
   else html = pageHome(), active = "home";
   $app.innerHTML = shell(html, active);

@@ -116,11 +116,11 @@ export function afterRender() {
 }
 
 /* ------------------------------------------------------------------- stats */
-export function pageStats(tab = "health") {
+export function pageStats(tab = "health", tankId = null) {
   const tabs = [["health", "Health"], ["water", "Water"], ["badges", "Badges"]];
-  const t = tank();
-  const head = `<div class="pagehead"><div><h1>Stats</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div></div>
-  <div class="pad"><div class="tabs">${tabs.map(([k, l]) => `<a href="#/stats/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
+  const t = (tankId && st().tanks.find((x) => x.id === tankId)) || tank();
+  const head = `<div class="pagehead"><div><h1>Stats</h1><div class="sub">${t ? esc(t.name) + (t.archived ? " (past tank)" : "") : "No tank yet"}</div></div></div>
+  <div class="pad"><div class="tabs">${tabs.map(([k, l]) => `<a href="#/stats/${k}${t && t.archived ? "/" + t.id : ""}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
   if (!t) return head + `<div class="card empty">Add a tank to see its health.</div></div>`;
   if (tab === "water") return head + C.waterTab(t) + "</div>";
   if (tab === "badges") return head + tabBadges() + "</div>";

@@ -73,7 +73,7 @@ const dayStr = (iso) => new Date(iso).toLocaleDateString([], { month: "short", d
 
 export function waterTab(t) {
   const tests = st().tests.filter((x) => x.tank_id === t.id).sort((a, b) => new Date(b.tested_at) - new Date(a.tested_at) || new Date(b.created_at || 0) - new Date(a.created_at || 0));
-  const buttons = `<div style="display:flex;gap:10px;margin-bottom:14px"><button class="btn primary" data-act="new-test">New test</button><button class="btn secondary" data-act="strips">Test strips</button></div>`;
+  const buttons = t.archived ? "" : `<div style="display:flex;gap:10px;margin-bottom:14px"><button class="btn primary" data-act="new-test">New test</button><button class="btn secondary" data-act="strips">Test strips</button></div>`;
   if (!tests.length) return buttons + `<div class="card empty">No water tests yet. Tap New test to read a strip from a photo.</div>`;
   const byTest = {};
   st().testValues.forEach((v) => (byTest[v.test_id] ||= []).push(v));
@@ -87,7 +87,7 @@ export function waterTab(t) {
     const [lab, cls] = STAT[s];
     return `<div class="rcard"><div class="rn">${esc(name)}</div><div class="rv">${K.fmtValue(last.v)}<small>${esc(last.unit || "")}</small></div>${lab ? `<span class="stchip ${cls}">${lab}</span>` : ""}${spark(arr.slice(-10).map((x) => x.v))}<div class="rd">${dayStr(last.at)}</div></div>`;
   }).join("");
-  const hist = tests.slice(0, 40).map((x) => {
+  const hist = tests.slice(0, 300).map((x) => {
     const vals = (byTest[x.id] || []).map((v) => `${esc(v.param_name)} ${K.fmtValue(+v.value)}`).join(" - ");
     return `<button class="item" style="text-align:left;width:100%" data-act="edit-test" data-id="${x.id}"><div>${DT.fmtDateTime(x.tested_at)}<div class="sub">${vals || "No values"}${x.notes ? " - " + esc(x.notes) : ""}</div></div><span class="end">${C.ICON.edit}</span></button>`;
   }).join("");
@@ -363,6 +363,6 @@ export function tankSection(t) {
   const tests = st().tests.filter((x) => x.tank_id === t.id).sort((a, b) => new Date(b.tested_at) - new Date(a.tested_at));
   const last = tests[0];
   const vals = last ? st().testValues.filter((v) => v.test_id === last.id) : [];
-  return `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Water tests</span><a class="btn secondary sm" href="#/stats/water" style="text-decoration:none;display:inline-flex;align-items:center">All</a></div>
+  return `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Water tests</span><a class="btn secondary sm" href="#/stats/water${t.archived ? "/" + t.id : ""}" style="text-decoration:none;display:inline-flex;align-items:center">All</a></div>
   ${last ? `<div class="card"><div class="sub" style="margin-bottom:8px">Latest - ${DT.fmtDateTime(last.tested_at)}</div><div class="rgrid">${vals.map((v) => `<div class="rcard"><div class="rn">${esc(v.param_name)}</div><div class="rv">${K.fmtValue(+v.value)}<small>${esc(v.unit || "")}</small></div></div>`).join("")}</div></div>` : `<div class="card empty">No water tests for this tank yet.</div>`}`;
 }
