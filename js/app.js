@@ -9,18 +9,25 @@ import * as T from "./tasks.js";
 import * as DT from "./dt.js";
 import * as CAL from "./calendar.js";
 import * as P from "./push.js";
-import * as Care from "./care.js";
+import * as MD from "./media.js";
+import * as F from "./filter.js";
+import * as TL from "./timeline.js";
+import * as IMP from "./importer.js";
+import * as LIVE from "./livescene.js";
 
 /* ------------------------------------------------------------------ state */
 const state = {
   user: null,
   tanks: [],
   equipment: [],
-  tasks: [], logs: [], badges: [], strips: [], params: [], tests: [], testValues: [], livestock: [], media: [], photos: [],
+  tasks: [], logs: [], badges: [], strips: [], params: [], tests: [], testValues: [], livestock: [], media: [], photos: [], events: [], dayNotes: [], attachments: [], mediaChanges: [],
   settings: { units: { ...U.DEFAULT_UNITS }, active_tank_id: null, remind_time: "09:00", ha_webhook_url: "" },
   urls: {},
 };
 const units = () => state.settings.units;
+const density = () => { try { return localStorage.getItem("tw-density") || "compact"; } catch (e) { return "compact"; } };
+const applyDensity = () => document.body.classList.toggle("comfy", density() === "comfy");
+applyDensity();
 const $app = document.getElementById("app");
 
 /* ---------------------------------------------------------------- helpers */
@@ -72,17 +79,18 @@ function ringsSvg(size = 108, values = null) {
 }
 
 /* ------------------------------------------------------------------- data */
-const activeTank = () => state.tanks.find((t) => t.id === state.settings.active_tank_id) || state.tanks[0] || null;
+const liveTanks = () => state.tanks.filter((t) => !t.archived);
+const activeTank = () => liveTanks().find((t) => t.id === state.settings.active_tank_id) || liveTanks()[0] || null;
 const equipFor = (tankId) => state.equipment.filter((e) => e.tank_id === tankId);
 
 async function loadAll() {
   const [tanks, equipment, settings] = await Promise.all([db.tanks(), db.equipment(), db.settings()]);
-  await Promise.all([M.load(), W.load(), L.load(), P.refresh(), Care.load()]);
+  await Promise.all([M.load(), W.load(), L.load(), P.refresh(), TL.load(), MD.load(), F.load()]);
   state.tanks = tanks;
   state.equipment = equipment;
   if (settings) state.settings = { units: { ...U.DEFAULT_UNITS, ...settings.units }, active_tank_id: settings.active_tank_id, cat_colors: settings.cat_colors || null, remind_time: settings.remind_time || "09:00", ha_webhook_url: settings.ha_webhook_url || "" };
   T.setColors(state.settings.cat_colors);
-  if (!state.tanks.find((t) => t.id === state.settings.active_tank_id)) state.settings.active_tank_id = state.tanks[0]?.id || null;
+  if (!liveTanks().find((t) => t.id === state.settings.active_tank_id)) state.settings.active_tank_id = liveTanks()[0]?.id || null;
 }
 
 async function persistSettings() {
@@ -116,14 +124,14 @@ function hero({ withControls = true } = {}) {
   const t = activeTank();
   const pill = withControls && t ? `<button class="pill" data-act="switch-tank" style="border:1px solid rgba(241,236,246,.28)">${esc(t.name)} <span style="opacity:.7">${t.volume_l ? "- " + U.fmtVol(t.volume_l, units()) : ""}</span> <span style="opacity:.7">&#9662;</span></button>` : "";
   const gear = withControls ? `<a class="gear" href="#/settings" aria-label="Settings">${ICON.gear}</a>` : "";
-  return `<div class="hero">${sceneNarrow}${sceneWide}<div class="t"><h1>${esc(APP_NAME)}</h1><div class="date">${prettyToday()}</div></div>${pill}${gear}</div>`;
+  return `<div class="hero">${sceneNarrow}${sceneWide}${withControls ? LIVE.layer(state, t) : ""}<div class="t"><h1>${esc(APP_NAME)}</h1><div class="date">${prettyToday()}</div></div>${pill}${gear}</div>`;
 }
 
 /* ------------------------------------------------------------------ pages */
 function pageHome() {
   const t = activeTank();
-  const noTank = !state.tanks.length;
-  const tanksList = state.tanks.map((x) => `<a class="item" href="#/tanks/${x.id}"><span class="dot"></span><div>${esc(x.name)}<div class="sub">${esc(x.water_type)}${x.volume_l ? " - " + U.fmtVol(x.volume_l, units()) : ""} - ${U.ageText(x.setup_date)}</div></div><span class="end">${equipFor(x.id).length} equipment</span></a>`).join("");
+  const noTank = !liveTanks().length;
+  const tanksList = liveTanks().map((x) => `<a class="item" href="#/tanks/${x.id}"><span class="dot"></span><div>${esc(x.name)}<div class="sub">${esc(x.water_type)}${x.volume_l ? " - " + U.fmtVol(x.volume_l, units()) : ""} - ${U.ageText(x.setup_date)}</div></div><span class="end">${equipFor(x.id).length} equipment</span></a>`).join("");
   return `${hero()}
   ${M.homeHealth()}
   <div class="bigbtns">
@@ -143,9 +151,11 @@ function tankCard(t) {
 }
 
 function pageTanks() {
-  return `<div class="pagehead"><div><h1>Tanks</h1><div class="sub">${state.tanks.length} tank${state.tanks.length === 1 ? "" : "s"}</div></div><button class="btn primary" data-act="new-tank">Add tank</button></div>
+  const live = liveTanks(), past = state.tanks.filter((t) => t.archived);
+  return `<div class="pagehead"><div><h1>Tanks</h1><div class="sub">${live.length} active${past.length ? `, ${past.length} past` : ""}</div></div><button class="btn primary" data-act="new-tank">Add tank</button></div>
   <div class="section-title" style="margin-top:6px"></div>
-  ${state.tanks.length ? `<div class="tankgrid">${state.tanks.map(tankCard).join("")}</div>` : `<div class="pad"><div class="card empty">No tanks yet. Tap Add tank to start.</div></div>`}`;
+  ${live.length ? `<div class="tankgrid">${live.map(tankCard).join("")}</div>` : `<div class="pad"><div class="card empty">No active tanks. Tap Add tank to start.</div></div>`}
+  ${past.length ? `<div class="pad"><div class="section-title">Past tanks</div><div class="list">${past.map((t) => `<a class="item" href="#/tanks/${t.id}"><span class="dot" style="background:var(--muted)"></span><div>${esc(t.name)}<div class="sub">${esc(t.tank_type || t.water_type)}${t.setup_date ? " - " + prettyDate(t.setup_date) : ""}${t.ended_on ? " to " + prettyDate(t.ended_on) : ""}</div></div><span class="end">&rsaquo;</span></a>`).join("")}</div></div>` : ""}`;
 }
 
 function pageTank(id) {
@@ -156,14 +166,14 @@ function pageTank(id) {
   const photo = t.photo_path ? `<img data-path="${esc(t.photo_path)}" alt="" />` : "";
   const stat = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`;
   return `<a class="back" href="#/tanks">&larr; Tanks</a>
-  <div class="pagehead"><div><h1>${esc(t.name)}</h1><div class="sub">${esc(t.water_type)} - ${U.ageText(t.setup_date)}</div></div><button class="btn secondary" data-act="edit-tank" data-id="${t.id}">Edit</button></div>
+  <div class="pagehead"><div><h1>${esc(t.name)}</h1><div class="sub">${esc(t.water_type)} - ${t.archived ? "Past tank" : U.ageText(t.setup_date)}</div></div><button class="btn secondary" data-act="edit-tank" data-id="${t.id}">Edit</button></div>
   <div class="pad"><div class="card" style="padding:0;overflow:hidden;margin-top:10px"><div class="detail-photo">${photo}</div>
-  <div style="padding:16px"><div class="stats">${stat("Volume", U.fmtVol(t.volume_l, u))}${stat("Size (L x W x H)", U.fmtDims(t, u))}${stat("Set up", prettyDate(t.setup_date))}${stat("Target temp", U.fmtTemp(t.target_temp_c, u))}${stat("Substrate", t.substrate || "-")}${stat("Water type", t.water_type)}</div>
+  <div style="padding:16px"><div class="stats">${stat("Volume", U.fmtVol(t.volume_l, u))}${stat("Size (L x W x H)", U.fmtDims(t, u))}${stat("Set up", prettyDate(t.setup_date))}${stat("Target temp", U.fmtTemp(t.target_temp_c, u))}${stat("Substrate", t.substrate || "-")}${stat("Water type", t.water_type)}${stat("Tank", [t.tank_type, t.tank_brand].filter(Boolean).join(" - ") || "-")}${stat("Stand", [t.stand_type, t.stand_brand].filter(Boolean).join(" - ") || "-")}${t.archived ? stat("Ended", prettyDate(t.ended_on)) : ""}</div>
+  ${t.stand_notes ? `<p style="margin-top:10px;color:var(--muted);white-space:pre-wrap">Stand: ${esc(t.stand_notes)}</p>` : ""}
   ${t.notes ? `<p style="margin-top:14px;color:var(--muted);white-space:pre-wrap">${esc(t.notes)}</p>` : ""}</div></div>
   <div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Equipment</span><button class="btn secondary" style="padding:8px 14px;min-height:38px;font-size:14px" data-act="new-equip" data-id="${t.id}">Add</button></div>
-  ${eq.length ? `<div class="list">${eq.map((e) => `<a class="item" href="#/equip/${e.id}"><span class="dot" style="background:var(--orchid)"></span><div>${esc(e.name)}<div class="sub">${esc(kindLabel(e.kind))}${e.brand ? " - " + esc(e.brand) : ""}${e.model ? " " + esc(e.model) : ""}</div></div><span class="end">&rsaquo;</span></a>`).join("")}</div>` : `<div class="card empty">No equipment logged for this tank yet.</div>`}
-  ${L.tankSection(t)}${M.tankSection(t)}${W.tankSection(t)}
-  <div class="section-title">Advice</div><button class="btn secondary" data-act="ask-advice" data-kind="tank" data-id="${t.id}">Ask for advice about this tank</button>
+  ${eq.length ? `<div class="list">${eq.map((e) => `<a class="item" href="#/equip/${e.id}"><span class="eqicon ${e.kind === "filter" ? "flt" : ""}">${F.miniOf(e)}</span><div>${esc(e.name)}<div class="sub">${esc(kindLabel(e.kind))}${e.brand ? " - " + esc(e.brand) : ""}${e.model ? " " + esc(e.model) : ""}</div></div><span class="end">&rsaquo;</span></a>`).join("")}</div>` : `<div class="card empty">No equipment logged for this tank yet.</div>`}
+  ${TL.tankTimeline(t)}${L.tankSection(t)}${M.tankSection(t)}${W.tankSection(t)}
   <div class="section-title">Danger zone</div><button class="btn danger" data-act="delete-tank" data-id="${t.id}">Delete this tank</button>
   <div class="version">${esc(APP_NAME)} v${esc(APP_VERSION)}</div></div>`;
 }
@@ -181,6 +191,8 @@ function pageSettings() {
   <div class="section-title">Task group colours</div><div class="card">${T.CAT_KEYS.map((k) => `<div class="colrow"><span class="dot" style="background:${T.CATS[k].color}"></span><label>${T.CATS[k].label}</label><div class="sws">${T.PALETTE.map((c) => `<button data-act="cat-color" data-cat="${k}" data-col="${c}" class="${T.CATS[k].color === c ? "on" : ""}" style="background:${c}" aria-label="${c}"></button>`).join("")}</div></div>`).join("")}</div>
   <p class="hint" style="margin-top:10px">Picking a colour another group already uses swaps the two. The rings, dots and charts follow.</p>
   <div class="section-title">Reminders</div>${P.card(state, DT, esc)}
+  <div class="section-title">Display</div><div class="card"><div class="setrow" style="margin-bottom:0"><label>Density</label><div class="seg"><button class="${density() === "compact" ? "on" : ""}" data-act="density" data-val="compact">Compact</button><button class="${density() === "comfy" ? "on" : ""}" data-act="density" data-val="comfy">Comfortable</button></div></div></div>
+  <div class="section-title">Data</div><div class="card"><div class="sub" style="margin-bottom:10px">Bring in log entries from another app. Old tanks are kept as past tanks.</div><div class="row-btns"><button class="btn secondary" data-act="import-csv">Import from CSV</button><button class="btn ghost" data-act="export-csv">Export my log</button></div></div>
   <div class="section-title">Account</div><button class="btn ghost" data-act="signout">Sign out</button>
   <div class="version">${esc(APP_NAME)} v${esc(APP_VERSION)}</div></div>`;
 }
@@ -230,20 +242,19 @@ function render() {
   else if (page === "tanks" && id) { html = pageTank(id); active = "tanks"; }
   else if (page === "tanks") html = pageTanks();
   else if (page === "life") html = L.pageLife(id);
-  else if (page === "guide") html = Care.pageGuide(id), active = "life";
   else if (page === "stock") { html = L.pageStock(id); active = "life"; }
   else if (page === "equip") { html = L.pageEquip(id); active = "tanks"; }
   else if (page === "tasks" && id) html = M.pageTask(id);
   else if (page === "tasks") html = M.pageTasks();
   else if (page === "log" && id === "calendar") html = CAL.pageCalendar(), active = "log";
-  else if (page === "log") html = M.pageLog();
+  else if (page === "log") html = TL.pageLog();
+  else if (page === "timeline") html = TL.pageTimeline(id), active = "tanks";
   else if (page === "stats") html = M.pageStats(["health", "water", "badges"].includes(id) ? id : "health");
   else if (page === "settings") html = pageSettings();
   else html = pageHome(), active = "home";
   $app.innerHTML = shell(html, active);
   hydratePhotos();
   M.afterRender();
-  Care.afterRender();
   P.maybeSync(state);
 }
 
@@ -254,7 +265,10 @@ document.addEventListener("click", async (ev) => {
   const a = ev.target.closest("[data-act]");
   if (!a || !state.user) return;
   const act = a.dataset.act;
-  if (Care.onAct(act, a)) return;
+  if (await MD.onAct(act, a)) return;
+  if (await TL.onAct(act, a)) return;
+  if (await F.onAct(act, a)) return;
+  if (await IMP.onAct(act, a)) return;
   if (await CAL.onAct(act, a)) return;
   if (await M.onAct(act, a)) return;
   if (await W.onAct(act, a)) return;
@@ -280,6 +294,8 @@ document.addEventListener("click", async (ev) => {
     state.settings.ha_webhook_url = (document.getElementById("ha-url")?.value || "").trim();
     await persistSettings(); P.forceSync(state); P.status.msg = "Saved."; render(); toast("Reminder settings saved");
   }
+  else if (act === "density") { try { localStorage.setItem("tw-density", a.dataset.val); } catch (e) { /* ignore */ } applyDensity(); render(); }
+  else if (act === "export-csv") exportCsv();
   else if (act === "signout") { await sb.auth.signOut(); }
   else if (act === "cat-color") {
     const cur = {}; T.CAT_KEYS.forEach((k) => (cur[k] = T.CATS[k].color));
@@ -296,6 +312,19 @@ document.addEventListener("click", async (ev) => {
     render();
   }
 });
+
+/* ------------------------------------------------------------------ export */
+function exportCsv() {
+  const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const tn = (id) => state.tanks.find((t) => t.id === id)?.name || "";
+  const rows = [["date", "time", "tank", "kind", "title", "amount_pct", "notes"]];
+  for (const l of state.logs) rows.push([new Date(l.done_at).toLocaleDateString("en-CA"), DT.fmtTime(l.done_at), tn(l.tank_id), "maintenance", l.task_name, l.amount_pct ?? "", l.notes || ""]);
+  for (const e of state.events) rows.push([new Date(e.happened_at).toLocaleDateString("en-CA"), DT.fmtTime(e.happened_at), tn(e.tank_id), "event:" + e.kind, e.title, "", e.detail || ""]);
+  rows.sort((a, b) => (a[0] === "date" ? -1 : b[0] === "date" ? 1 : a[0].localeCompare(b[0])));
+  const blob = new Blob([rows.map((r) => r.map(q).join(",")).join("\n")], { type: "text/csv" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `tankwise-log-${todayISO()}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  toast("Log exported");
+}
 
 /* ---------------------------------------------------------- sheets/wizard */
 function sheet(inner) {
@@ -319,10 +348,10 @@ function runFlow({ steps, data, save, done }) {
       <div class="foot">${i > 0 ? '<button class="btn ghost" data-back>Back</button>' : ""}<button class="btn primary" data-next>${last ? s.nextLabel || "Save" : s.nextLabel || "Next"}</button></div>`;
     root.querySelector("[data-x]").onclick = close;
     const back = root.querySelector("[data-back]");
-    if (back) back.onclick = () => { s.collect && s.collect(root, data); i--; draw(); };
+    if (back) back.onclick = () => { s.collect && s.collect(root, data); do i--; while (i > 0 && steps[i].skip && steps[i].skip(data)); draw(); };
     root.querySelector("[data-next]").onclick = () => next();
     root.querySelectorAll("input.input").forEach((inp) => inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && inp.type !== "file") next(); }));
-    s.bind && s.bind(root, data, { next, redraw: draw });
+    s.bind && s.bind(root, data, { next, redraw: draw, close });
     const first = root.querySelector("input.input:not([type=date]):not([type=file])");
     if (first) setTimeout(() => first.focus({ preventScroll: true }), 50);
   }
@@ -331,7 +360,7 @@ function runFlow({ steps, data, save, done }) {
     s.collect && s.collect(root, data);
     const msg = s.validate && s.validate(data);
     if (msg) return toast(msg, true);
-    if (i < steps.length - 1) { i++; draw(); return; }
+    if (i < steps.length - 1) { do i++; while (i < steps.length - 1 && steps[i].skip && steps[i].skip(data)); draw(); return; }
     const btn = root.querySelector("[data-next]");
     btn.disabled = true; btn.textContent = "Saving...";
     try {
@@ -366,7 +395,7 @@ function openLogMenu() {
   const s = sheet("");
   s.root.innerHTML = `<div class="top"><button class="x" data-x aria-label="Close">${ICON.x}</button><span style="flex:1"></span></div>
   <div class="body"><h2>What are you logging?</h2><p class="lead">Pick one and I will walk you through it.</p>
-  ${choiceHtml([["tank", "A tank", "Size, age, water type"], ["equip", "Equipment", "Filter, heater, light..."], ["fish", "Fish", "Species, quantity, health"], ["plant", "A plant", "Species and quantity"], ["test", "Water test", "Read a test strip"]])}</div>`;
+  ${choiceHtml([["tank", "A tank", "Size, age, water type"], ["equip", "Equipment", "Filter, heater, light..."], ["fish", "Fish", "Species, quantity, health"], ["plant", "A plant", "Species and quantity"], ["test", "Water test", "Read a test strip"], ["event", "Event", "Lighting, loss, treatment..."], ["media", "Filter media change", "Baskets and photos"]])}</div>`;
   s.root.querySelector("[data-x]").onclick = s.close;
   bindChoices(s.root, (v) => {
     s.close();
@@ -374,6 +403,8 @@ function openLogMenu() {
     if (v === "fish") L.flowStock("fish");
     if (v === "plant") L.flowStock("plant");
     if (v === "test") W.openTest();
+    if (v === "event") TL.flowEvent(activeTank()?.id);
+    if (v === "media") F.openService(null, { tankId: activeTank()?.id });
     if (v === "equip") {
       if (!state.tanks.length) { toast("Add a tank first, then equipment", true); flowTank(); } else flowEquipment();
     }
@@ -384,12 +415,20 @@ function openTankSwitcher() {
   const s = sheet("");
   s.root.innerHTML = `<div class="top"><button class="x" data-x aria-label="Close">${ICON.x}</button><span style="flex:1"></span></div>
   <div class="body"><h2>Which tank?</h2><p class="lead">This is the tank you are working on.</p>
-  <div class="choices one">${state.tanks.map((t) => `<button class="choice ${t.id === activeTank()?.id ? "sel" : ""}" data-v="${t.id}">${esc(t.name)}<small>${esc(t.water_type)}${t.volume_l ? " - " + U.fmtVol(t.volume_l, units()) : ""}</small></button>`).join("")}</div></div>`;
+  <div class="choices one">${liveTanks().map((t) => `<button class="choice ${t.id === activeTank()?.id ? "sel" : ""}" data-v="${t.id}">${esc(t.name)}<small>${esc(t.water_type)}${t.volume_l ? " - " + U.fmtVol(t.volume_l, units()) : ""}</small></button>`).join("")}</div></div>`;
   s.root.querySelector("[data-x]").onclick = s.close;
   bindChoices(s.root, async (id) => { await setActive(id); s.close(); render(); });
 }
 
 /* --------------------------------------------------------------- tank flow */
+const TANK_TYPES = ["Standard glass", "Rimless glass", "Low-iron rimless", "Acrylic", "Bowfront", "All-in-one", "Cube", "Nano", "Stock tank", "Other"];
+const STAND_TYPES = ["Cabinet stand", "Open metal frame", "Wood frame", "Furniture (dresser, shelf)", "DIY build", "Counter or desk", "No stand"];
+const tankStandFields = (d) => `<div class="field"><label>Tank type</label><input class="input" id="f-ttype" list="tt-l" placeholder="Rimless glass" value="${esc(d.tank_type || "")}"><datalist id="tt-l">${TANK_TYPES.map((x) => `<option value="${x}">`).join("")}</datalist></div>
+  <div class="field"><label>Tank brand or model</label><input class="input" id="f-tbrand" placeholder="Fluval Flex, Aqueon, custom..." value="${esc(d.tank_brand || "")}"></div>
+  <div class="field"><label>Stand type</label><input class="input" id="f-stype" list="st-l" placeholder="Cabinet stand" value="${esc(d.stand_type || "")}"><datalist id="st-l">${STAND_TYPES.map((x) => `<option value="${x}">`).join("")}</datalist></div>
+  <div class="field"><label>Stand brand or model</label><input class="input" id="f-sbrand" value="${esc(d.stand_brand || "")}"></div>
+  <div class="field"><label>Stand notes</label><textarea class="textarea" id="f-snotes" placeholder="Dimensions, weight rating, levelling...">${esc(d.stand_notes || "")}</textarea></div>`;
+const readTankStand = (r, d) => { d.tank_type = val(r, "f-ttype"); d.tank_brand = val(r, "f-tbrand"); d.stand_type = val(r, "f-stype"); d.stand_brand = val(r, "f-sbrand"); d.stand_notes = val(r, "f-snotes"); };
 const SUBSTRATES = ["Gravel", "Sand", "Aquasoil", "Mixed", "None"];
 const WATER_TYPES = [["freshwater", "Freshwater", "Most community tanks"], ["saltwater", "Saltwater", "Marine and reef"], ["brackish", "Brackish", "Between fresh and salt"]];
 
@@ -426,12 +465,13 @@ function tankRow(d) {
     substrate: d.substrate?.trim() || null,
     target_temp_c: U.tempFromInput(d.temp, u),
     notes: d.notes?.trim() || null,
+    tank_type: d.tank_type?.trim() || null, tank_brand: d.tank_brand?.trim() || null, stand_type: d.stand_type?.trim() || null, stand_brand: d.stand_brand?.trim() || null, stand_notes: d.stand_notes?.trim() || null,
   };
 }
 
 function flowTank() {
   const u = units();
-  const data = { name: "", water_type: "freshwater", setup_date: todayISO(), substrate: "", temp: "", notes: "" };
+  const data = { name: "", water_type: "freshwater", setup_date: todayISO(), substrate: "", temp: "", notes: "", tank_type: "", tank_brand: "", stand_type: "", stand_brand: "", stand_notes: "" };
   const steps = [
     { html: (d) => `<h2>Name your tank</h2><p class="lead">Something you will recognise, like the room or size.</p><div class="field"><input class="input" id="f-name" placeholder="Living room 29 gal" value="${esc(d.name)}"></div>`,
       collect: (r, d) => (d.name = val(r, "f-name")), validate: (d) => (d.name.trim() ? null : "Give the tank a name") },
@@ -440,6 +480,7 @@ function flowTank() {
     { html: (d) => `<h2>How big is it?</h2><p class="lead">Outside glass dimensions are fine. Skip any you do not know.</p>${sizeFields(d)}`,
       bind: (r, d) => bindSize(r, d), collect: collectSize,
       validate: (d) => (U.volFromInput(d.vol, u) || U.grossLitres(U.lenFromInput(d.L, u), U.lenFromInput(d.W, u), U.lenFromInput(d.H, u)) ? null : "Enter the dimensions or the volume") },
+    { html: (d) => `<h2>Tank and stand</h2><p class="lead">What it is built from. All optional.</p>${tankStandFields(d)}`, collect: (r, d) => readTankStand(r, d) },
     { html: (d) => `<h2>When was it set up?</h2><p class="lead">This gives the tank its age.</p><div class="field"><input class="input" id="f-date" type="date" max="${todayISO()}" value="${esc(d.setup_date)}"></div>
       <div class="chips"><button class="chipbtn" data-q="today">Today</button><button class="chipbtn" data-q="none">Not sure</button></div>`,
       bind: (r) => r.querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => { r.querySelector("#f-date").value = b.dataset.q === "today" ? todayISO() : ""; })),
@@ -460,6 +501,7 @@ function flowTank() {
         return `<h2>Looks good?</h2><p class="lead">Check the details, then save.</p><div class="review">
         <div class="r"><span>Name</span><span>${esc(row.name)}</span></div><div class="r"><span>Water</span><span>${esc(row.water_type)}</span></div>
         <div class="r"><span>Volume</span><span>${U.fmtVol(row.volume_l, u)}</span></div><div class="r"><span>Size</span><span>${U.fmtDims(row, u)}</span></div>
+        <div class="r"><span>Tank</span><span>${esc([row.tank_type, row.tank_brand].filter(Boolean).join(" - ") || "-")}</span></div><div class="r"><span>Stand</span><span>${esc([row.stand_type, row.stand_brand].filter(Boolean).join(" - ") || "-")}</span></div>
         <div class="r"><span>Set up</span><span>${prettyDate(row.setup_date)}</span></div><div class="r"><span>Substrate</span><span>${esc(row.substrate || "-")}</span></div>
         <div class="r"><span>Target temp</span><span>${U.fmtTemp(row.target_temp_c, u)}</span></div><div class="r"><span>Photo</span><span>${d.photoFile ? "Added" : "None"}</span></div></div>`; } },
   ];
@@ -489,7 +531,7 @@ const kindLabel = (k) => (KINDS.find((x) => x[0] === k) || [0, k || "Other"])[1]
 const EXAMPLE = { filter: "AquaClear 50", heater: "Inkbird 200W", light: "Planted tank LED", pump: "Flow pump", co2: "CO2 regulator", air: "Air pump", thermometer: "Digital thermometer", other: "Name" };
 
 function flowEquipment(tankId) {
-  const data = { tank_id: tankId || activeTank()?.id || state.tanks[0]?.id, kind: "", name: "", brand: "", model: "", installed_on: todayISO(), notes: "" };
+  const data = { tank_id: tankId || activeTank()?.id || state.tanks[0]?.id, kind: "", name: "", brand: "", model: "", installed_on: todayISO(), notes: "", trays: 4, has_coarse: false, filterTouched: false };
   const steps = [];
   if (!tankId && state.tanks.length > 1) {
     steps.push({ html: (d) => `<h2>Which tank?</h2><p class="lead">Where does this equipment live?</p><div class="choices one">${state.tanks.map((t) => `<button class="choice ${d.tank_id === t.id ? "sel" : ""}" data-v="${t.id}">${esc(t.name)}<small>${esc(t.water_type)}${t.volume_l ? " - " + U.fmtVol(t.volume_l, units()) : ""}</small></button>`).join("")}</div>`,
@@ -501,7 +543,11 @@ function flowEquipment(tankId) {
     { html: (d) => `<h2>Which one is it?</h2><p class="lead">Brand and model help later when you need to look up parts.</p>
       <div class="field"><label>Name</label><input class="input" id="f-name" placeholder="${esc(EXAMPLE[d.kind] || "Name")}" value="${esc(d.name)}"></div>
       <div class="grid2"><div class="field"><label>Brand</label><input class="input" id="f-brand" value="${esc(d.brand)}"></div><div class="field"><label>Model</label><input class="input" id="f-model" value="${esc(d.model)}"></div></div>`,
-      collect: (r, d) => { d.name = val(r, "f-name"); d.brand = val(r, "f-brand"); d.model = val(r, "f-model"); }, validate: (d) => (d.name.trim() ? null : "Give it a name") },
+      collect: (r, d) => { d.name = val(r, "f-name"); d.brand = val(r, "f-brand"); d.model = val(r, "f-model"); if (d.kind === "filter" && !d.filterTouched && /fluval/i.test(d.brand + " " + d.name) && /\b(20[4-7]|30[4-7]|40[4-7])\b/.test(d.model + " " + d.name)) { d.has_coarse = true; d.trays = 4; } }, validate: (d) => (d.name.trim() ? null : "Give it a name") },
+    { skip: (d) => d.kind !== "filter", html: (d) => `<h2>How is the filter laid out?</h2><p class="lead">Canister filters stack media in baskets, and some have a coarse sponge column beside them. This draws the diagram you will track.</p>
+      <div class="field"><label>Media baskets</label><input class="input" id="f-trays" type="number" inputmode="numeric" min="1" max="12" value="${esc(d.trays)}"></div>
+      <div class="field"><label class="check"><input type="checkbox" id="f-coarse" ${d.has_coarse ? "checked" : ""}> Has a coarse sponge column (like the Fluval 206)</label></div>`,
+      collect: (r, d) => { d.trays = Math.max(1, Math.min(12, parseInt(val(r, "f-trays"), 10) || 4)); d.has_coarse = r.querySelector("#f-coarse").checked; d.filterTouched = true; } },
     { html: (d) => `<h2>When did you install it?</h2><p class="lead">Handy for knowing when to replace parts.</p><div class="field"><input class="input" id="f-date" type="date" max="${todayISO()}" value="${esc(d.installed_on)}"></div>
       <div class="chips"><button class="chipbtn" data-q="today">Today</button><button class="chipbtn" data-q="none">Not sure</button></div>
       <div class="field"><label>Notes</label><textarea class="textarea" id="f-notes">${esc(d.notes)}</textarea></div>`,
@@ -515,7 +561,7 @@ function flowEquipment(tankId) {
   runFlow({
     steps, data,
     save: async (d) => {
-      const e = await db.addEquipment({ tank_id: d.tank_id, kind: d.kind, name: d.name.trim(), brand: d.brand.trim() || null, model: d.model.trim() || null, installed_on: d.installed_on || null, notes: d.notes.trim() || null });
+      const e = await db.addEquipment({ tank_id: d.tank_id, kind: d.kind, name: d.name.trim(), brand: d.brand.trim() || null, model: d.model.trim() || null, installed_on: d.installed_on || null, notes: d.notes.trim() || null, ...(d.kind === "filter" ? { trays: d.trays, has_coarse: d.has_coarse } : {}) });
       state.equipment.push(e);
       render();
       return e;
@@ -538,11 +584,14 @@ function openEditTank(id) {
   <div class="field"><label>Name</label><input class="input" id="f-name" value="${esc(t.name)}"></div>
   <div class="field"><label>Water type</label><select class="select" id="f-wt">${WATER_TYPES.map(([v, l]) => `<option value="${v}" ${t.water_type === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
   ${sizeFields(d)}
+  ${tankStandFields(t)}
   <div class="field"><label>Set up on</label><input class="input" id="f-date" type="date" max="${todayISO()}" value="${esc(t.setup_date || "")}"></div>
   <div class="field"><label>Substrate</label><input class="input" id="f-sub" value="${esc(t.substrate || "")}"></div>
   <div class="field"><label>Target temperature (${U.tempLabel(u)})</label><input class="input" id="f-temp" type="number" inputmode="decimal" step="any" value="${esc(U.tempToDisplay(t.target_temp_c, u) ?? "")}"></div>
   <div class="field"><label>Photo</label><div class="photobox" id="pb">${t.photo_path ? `<img data-path="${esc(t.photo_path)}" alt="">` : "<span>Tap to add a photo</span>"}</div><input type="file" id="f-photo" accept="image/*" class="hidden"></div>
-  <div class="field"><label>Notes</label><textarea class="textarea" id="f-notes">${esc(t.notes || "")}</textarea></div></div>
+  <div class="field"><label>Notes</label><textarea class="textarea" id="f-notes">${esc(t.notes || "")}</textarea></div>
+  <div class="field"><label class="check"><input type="checkbox" id="f-arch" ${t.archived ? "checked" : ""}> This is a past tank (archive it)</label></div>
+  <div class="field"><label>Ended on</label><input class="input" id="f-ended" type="date" max="${todayISO()}" value="${esc(t.ended_on || "")}"></div></div>
   <div class="foot"><button class="btn ghost" data-x2>Cancel</button><button class="btn primary" id="save">Save changes</button></div>`;
   hydratePhotos();
   bindSize(s.root, d);
@@ -559,6 +608,9 @@ function openEditTank(id) {
     ev.target.disabled = true;
     try {
       const row = tankRow(dd);
+      readTankStand(r, dd); Object.assign(row, tankRow({ ...dd }));
+      row.archived = r.querySelector("#f-arch").checked; row.ended_on = val(r, "f-ended") || (row.archived ? todayISO() : null);
+      if (row.archived && !t.archived) { await db.deactivateTank(t.id); state.tasks = state.tasks.map((x) => (x.tank_id === t.id ? { ...x, is_active: false } : x)); }
       if (newFile) { row.photo_path = await db.uploadPhoto(newFile, state.user.id, t.id); }
       const up = await db.updateTank(t.id, row);
       if (newFile && t.photo_path) db.removePhoto(t.photo_path);
@@ -622,6 +674,10 @@ async function deleteTank(id) {
 }
 
 const ctx = { prettyDate, kindLabel, state, activeTank, esc, toast, render, runFlow, choiceHtml, bindChoices, doneScreen, val, todayISO, ICON, sheet, hydratePhotos, openTest: () => W.openTest(), waterTab: (t) => W.waterTab(t) };
+MD.init(ctx);
+F.init(ctx);
+TL.init(ctx, (k, t) => L.flowStock(k, t));
+IMP.init(ctx);
 M.init(ctx);
 CAL.init(ctx, M);
 P.init(ctx);
@@ -637,7 +693,7 @@ async function onSession(session) {
     render();
   } else {
     state.user = null;
-    state.tanks = []; state.equipment = []; state.tasks = []; state.logs = []; state.badges = []; state.strips = []; state.params = []; state.tests = []; state.testValues = []; state.livestock = []; state.media = []; state.photos = [];
+    state.tanks = []; state.equipment = []; state.tasks = []; state.logs = []; state.badges = []; state.strips = []; state.params = []; state.tests = []; state.testValues = []; state.livestock = []; state.media = []; state.photos = []; state.events = []; state.dayNotes = []; state.attachments = []; state.mediaChanges = [];
     renderLogin();
   }
 }

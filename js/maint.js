@@ -3,6 +3,9 @@ import { db } from "./db.js";
 import * as T from "./tasks.js";
 import * as DT from "./dt.js";
 import * as CAL from "./calendar.js";
+import * as MD from "./media.js";
+import * as F from "./filter.js";
+import * as TL from "./timeline.js";
 
 let C = null; // context handed over by app.js
 export function init(ctx) { C = ctx; }
@@ -154,26 +157,6 @@ function tabBadges() {
   }).join("");
 }
 
-function dayLabel(d) {
-  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
-  const x = new Date(d); x.setHours(0, 0, 0, 0);
-  const diff = Math.round((t0 - x) / T.DAY);
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Yesterday";
-  return `${WDN[x.getDay()]} ${x.getDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][x.getMonth()]}`;
-}
-function tabLog(t) {
-  const logs = tankLogs(t.id).slice().sort((a, b) => new Date(b.done_at) - new Date(a.done_at)).slice(0, 150);
-  if (!logs.length) return `<div class="card empty">Nothing logged yet. Tap Maintenance on the home page after your next task.</div>`;
-  const groups = [];
-  for (const l of logs) {
-    const key = new Date(l.done_at).toDateString();
-    let g = groups[groups.length - 1];
-    if (!g || g.key !== key) { g = { key, date: l.done_at, rows: [] }; groups.push(g); }
-    g.rows.push(l);
-  }
-  return `<p class="hint" style="margin:0 2px 4px">Tap an entry to edit or delete it.</p>` + groups.map((g) => `<div class="section-title">${dayLabel(g.date)}</div><div class="list">${g.rows.map((l) => logRow(l)).join("")}</div>`).join("");
-}
 export function logRow(l) {
   const extra = [l.amount_pct ? l.amount_pct + "% changed" : "", l.notes || ""].filter(Boolean).join(" - ");
   return `<button class="item" style="text-align:left;width:100%" data-act="edit-log" data-id="${l.id}">${catDot(l.category)}<div>${esc(l.task_name)}<div class="sub">${DT.fmtTime(l.done_at)}${extra ? " - " + esc(extra) : ""}</div></div><span class="end">${C.ICON.edit}</span></button>`;
@@ -184,12 +167,6 @@ export function pageTasks() {
   const head = `<div class="pagehead"><div><h1>Tasks</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div></div><div class="pad">`;
   return head + (t ? tabTasks(t) : `<div class="card empty">Add a tank to schedule tasks.</div>`) + "</div>";
 }
-export function pageLog() {
-  const t = tank();
-  const head = `<div class="pagehead"><div><h1>Log</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div></div><div class="pad">${CAL.tabsHtml("list")}`;
-  return head + (t ? tabLog(t) : `<div class="card empty">Add a tank to start a log.</div>`) + "</div>";
-}
-
 // Called after a water test is saved: counts as doing the tank's testing tasks.
 export async function logTestingTasks(tankId, iso) {
   const tasks = tankTasks(tankId).filter((x) => x.is_active && x.category === "testing" && x.schedule_type !== "none");
@@ -248,7 +225,7 @@ function openMaintenance() {
   const tasks = all.filter((x) => x.category !== "testing"); // water tests are logged by the test screen
   const h = health(t.id);
   const stateOf = {}; h.items.forEach((x) => (stateOf[x.task.id] = x.st));
-  const data = { picked: new Set(tasks.filter((x) => ["overdue", "due"].includes(stateOf[x.id]?.kind)).map((x) => x.id)), when: DT.localInputValue(), amount: "", notes: "", before: h.overall };
+  const data = { picked: new Set(tasks.filter((x) => ["overdue", "due"].includes(stateOf[x.id]?.kind)).map((x) => x.id)), when: DT.localInputValue(), amount: "", notes: "", before: h.overall, dayFiles: [], itemFiles: {} };
   const sorted = tasks.slice().sort((a, b) => (stateOf[a.id]?.dueAt || 0) - (stateOf[b.id]?.dueAt || 0));
   const testDue = h.items.find((x) => x.task.category === "testing" && x.st.kind !== "ok");
 
@@ -266,10 +243,19 @@ function openMaintenance() {
       validate: (d) => (d.picked.size ? null : "Pick at least one task, or tap Test water") },
     { html: (d) => {
         const water = sorted.some((x) => d.picked.has(x.id) && x.category === "water");
+        const picked = sorted.filter((x) => d.picked.has(x.id));
+        const cnt = (n) => (n ? `${n} photo${n === 1 ? "" : "s"} - change` : "Add photos");
         return `<h2>A few details</h2><p class="lead">All optional.</p>
         ${water ? `<div class="field"><label>Water changed (%)</label><input class="input" id="m-amt" type="number" inputmode="decimal" min="0" max="100" placeholder="25" value="${esc(d.amount)}"></div>` : ""}
         <div class="field"><label>When</label>${DT.dateTimeField("m-when", d.when, C.todayISO())}</div>
-        <div class="field"><label>Notes</label><textarea class="textarea" id="m-notes" placeholder="Anything worth remembering">${esc(d.notes)}</textarea></div>`;
+        <div class="field"><label>Notes for the day</label><textarea class="textarea" id="m-notes" placeholder="Anything worth remembering">${esc(d.notes)}</textarea></div>
+        <div class="field"><label>Photos of the tank after maintenance</label><button class="btn ghost" data-pickday>${cnt(d.dayFiles.length)}</button></div>
+        <div class="field"><label>Photos for each item</label>${picked.map((x) => `<div class="pickrow"><span>${esc(x.name)}</span><button class="btn ghost sm" data-pickitem="${x.id}">${cnt((d.itemFiles[x.id] || []).length)}</button></div>`).join("")}</div>`;
+      },
+      bind: (r, d, c) => {
+        const grab = () => { d.amount = C.val(r, "m-amt"); d.when = DT.readDateTime(r, "m-when") || d.when; d.notes = C.val(r, "m-notes"); };
+        r.querySelector("[data-pickday]").onclick = async () => { grab(); const f = await MD.pickFiles(); if (f.length) d.dayFiles = f; c.redraw(); };
+        r.querySelectorAll("[data-pickitem]").forEach((b) => (b.onclick = async () => { grab(); const f = await MD.pickFiles(); if (f.length) d.itemFiles[b.dataset.pickitem] = f; c.redraw(); }));
       },
       collect: (r, d) => { d.amount = C.val(r, "m-amt"); d.when = DT.readDateTime(r, "m-when") || d.when; d.notes = C.val(r, "m-notes"); } },
     { nextLabel: "Log it", html: (d) => `<h2>Log these?</h2><p class="lead">Check, then save.</p><div class="review">
@@ -288,16 +274,25 @@ function openMaintenance() {
       }));
       const saved = await db.addLogs(rows);
       st().logs.push(...saved);
+      const day = MD.dayOf(iso);
+      let photoFail = false;
+      try {
+        if (d.dayFiles.length) await MD.addAttachments({ tank_id: t.id, day }, d.dayFiles);
+        for (const l of saved) { const fl = d.itemFiles[l.task_id]; if (fl?.length) await MD.addAttachments({ tank_id: t.id, day, log_id: l.id }, fl); }
+      } catch (e) { photoFail = true; }
+      TL.openDay(t.id, day);
       const fresh = await syncBadges();
       C.render();
-      return { n: saved.length, fresh, after: health(t.id).overall, streak: streakFor(t.id).current };
+      const fl = saved.find((l) => l.category === "filter" || st().equipment.find((e) => e.id === tankTasks(t.id).find((x) => x.id === l.task_id)?.equipment_id)?.kind === "filter");
+      const hasFilter = st().equipment.some((e) => e.tank_id === t.id && e.kind === "filter");
+      return { n: saved.length, fresh, after: health(t.id).overall, streak: streakFor(t.id).current, filterLog: hasFilter ? fl : null, day, photoFail };
     },
     done: (root, res, close) => {
       const delta = res.after != null && data.before != null ? res.after - data.before : null;
       const badgeHtml = res.fresh.length ? `<div class="newgems">${res.fresh.map((b) => `<div class="gembox">${gem(b.color, b.level, true, 64)}<small>${esc(b.label)}</small></div>`).join("")}</div>` : "";
       C.doneScreen(root, `Logged ${res.n} task${res.n === 1 ? "" : "s"}`,
         `${res.after != null ? `Tank health is ${res.after}${delta ? ` (${delta > 0 ? "+" : ""}${delta})` : ""}. ` : ""}${res.streak ? `Clean-day streak: ${res.streak}.` : ""}${badgeHtml}`,
-        [{ label: "Done", fn: close }, { label: "See stats", cls: "ghost", fn: () => { close(); location.hash = "#/stats"; } }]);
+        [...(res.filterLog ? [{ label: "Record basket changes", cls: "secondary", fn: () => { close(); F.openService(null, { tankId: t.id, logId: res.filterLog.id, day: res.day }); } }] : []), { label: "Done", fn: close }, { label: "See the log", cls: "ghost", fn: () => { close(); location.hash = "#/log"; } }]);
     },
   });
 }
@@ -482,10 +477,8 @@ export function tankSection(t) {
   const h = health(t.id);
   const stOf = (id) => h.items.find((i) => i.task.id === id)?.st;
   const tasks = tankTasks(t.id);
-  const recent = tankLogs(t.id).slice().sort((a, b) => new Date(b.done_at) - new Date(a.done_at)).slice(0, 5);
   return `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Tasks</span><button class="btn secondary sm" data-act="new-task" data-id="${t.id}">Add</button></div>
-  ${tasks.length ? `<div class="list">${tasks.map((x) => { const s2 = stOf(x.id); return `<a class="item" href="#/tasks/${x.id}">${catDot(x.category)}<div>${esc(x.name)}<div class="sub">${esc(scheduleText(x))}</div></div><span class="end ${s2?.kind === "overdue" ? "over" : ""}">${s2 ? whenText(s2) : ""}</span></a>`; }).join("")}</div>` : `<div class="card empty">No tasks for this tank yet.</div>`}
-  <div class="section-title">Recent activity</div>${recent.length ? `<div class="list">${recent.map(logRow).join("")}</div>` : `<div class="card empty">Nothing logged yet.</div>`}`;
+  ${tasks.length ? `<div class="list">${tasks.map((x) => { const s2 = stOf(x.id); return `<a class="item" href="#/tasks/${x.id}">${catDot(x.category)}<div>${esc(x.name)}<div class="sub">${esc(scheduleText(x))}</div></div><span class="end ${s2?.kind === "overdue" ? "over" : ""}">${s2 ? whenText(s2) : ""}</span></a>`; }).join("")}</div>` : `<div class="card empty">No tasks for this tank yet.</div>`}`;
 }
 
 export async function deleteTaskById(id) {

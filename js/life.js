@@ -3,10 +3,11 @@ import { db } from "./db.js";
 import * as U from "./units.js";
 import * as T from "./tasks.js";
 import * as DT from "./dt.js";
-import * as Care from "./care.js";
+import * as F from "./filter.js";
+import * as TL from "./timeline.js";
 
 let C = null;
-export function init(ctx) { C = ctx; Care.init(ctx, (k, t, pre) => flowStock(k, t, pre)); }
+export function init(ctx) { C = ctx; }
 const st = () => C.state;
 const esc = (s) => C.esc(s);
 
@@ -89,7 +90,7 @@ export function pageLife(tab = "fish") {
   const t = C.activeTank();
   if (!TABS.find((x) => x[0] === tab)) tab = "fish";
   const head = `<div class="pagehead"><div><h1>Fish and plants</h1><div class="sub">${t ? esc(t.name) : "No tank yet"}</div></div>${t ? `<button class="btn primary" data-act="new-stock" data-kind="${kindsOfTab(tab)[0]}">Add</button>` : ""}</div>
-  <div class="pad"><div class="tabs">${TABS.map(([k, l]) => `<a href="#/life/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div><a class="item" href="#/guide" style="margin-bottom:12px"><div>Species guide<div class="sub">Care notes for common fish, shrimp and plants</div></div><span class="end">&rsaquo;</span></a>`;
+  <div class="pad"><div class="tabs">${TABS.map(([k, l]) => `<a href="#/life/${k}" class="${tab === k ? "on" : ""}">${l}</a>`).join("")}</div>`;
   if (!t) return head + `<div class="card empty">Add a tank first.</div></div>`;
   const list = stockIn(t.id).filter((x) => kindsOfTab(tab).includes(x.kind));
   if (!list.length) return head + `<div class="card empty">Nothing here yet. Tap Add to log ${tab === "fish" ? "your first fish" : tab === "plants" ? "a plant" : "shrimp, snails or anything else"}.</div></div>`;
@@ -111,7 +112,6 @@ export function pageStock(id) {
   <div class="pagehead"><div><h1>${esc(x.name)}</h1><div class="sub">${esc(x.species || kindName(x.kind))}</div></div><button class="btn secondary" data-act="edit-stock" data-id="${x.id}">Edit</button></div>
   <div class="pad">${coverOf(x.id) ? `<div class="card" style="padding:0;overflow:hidden;margin-top:10px"><div class="detail-photo"><img data-path="${esc(coverOf(x.id).path)}" alt=""></div></div>` : ""}<div class="card" style="margin-top:10px"><div class="stats">${stat("Quantity", x.quantity)}${stat("In tank for", esc(inTank(x)))}${stat("Added", esc(prettyDate(x.added_on)))}${stat("Age", esc(x.age_note || "-"))}</div></div>
   ${block("Behaviour", x.behaviour)}${block("Health issues", x.health_issues)}${block("Notes", x.notes)}
-  ${Care.careCard(x)}
   ${photoSection(x)}
   <div class="section-title">Lives in</div><div class="list"><a class="item" href="#/tanks/${x.tank_id}"><span class="dot"></span><div>${esc(tankName(x.tank_id))}<div class="sub">Tank</div></div><span class="end">&rsaquo;</span></a></div>
   ${mates.length ? `<div class="section-title">Tank mates</div><div class="list">${mates.map(stockRow).join("")}</div>` : ""}
@@ -150,9 +150,8 @@ export function flowStock(kind, tankId, pre) {
   const steps = [
     { html: (x) => `<h2>What are you adding?</h2><p class="lead">Pick the closest match.</p>${C.choiceHtml(KINDS.map(([v, l]) => [v, l]), x.kind)}`,
       bind: (r, x, c) => C.bindChoices(r, (v) => { x.kind = v; setTimeout(c.next, 160); }) },
-    { html: (x) => `<h2>Which one?</h2><p class="lead">Start typing to pick from the species guide, or enter your own.</p>${fieldsHtml(x)}<datalist id="spl">${Care.optionsFor(x.kind)}</datalist>
+    { html: (x) => `<h2>Which one?</h2><p class="lead">Common name, and the species if you know it.</p>${fieldsHtml(x)}
       ${st().tanks.length > 1 ? `<div class="field"><label>Tank</label><select class="select" id="l-tank">${st().tanks.map((t) => `<option value="${t.id}" ${t.id === x.tank_id ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select></div>` : ""}`,
-      bind: (r, x) => { const n = r.querySelector("#l-name"); n.setAttribute("list", "spl"); n.addEventListener("change", () => { const sp = Care.findByName(n.value); if (!sp) return; const spc = r.querySelector("#l-species"); if (spc && !spc.value) spc.value = sp.sci; x.kind = sp.kind; }); },
       collect: (r, x) => { readStock(r, x); if (r.querySelector("#l-tank")) x.tank_id = C.val(r, "l-tank"); }, validate: (x) => (x.name.trim() ? null : "Give it a name") },
     { html: (x) => `<h2>A few details</h2><p class="lead">All optional. You can edit any of this later.</p>${detailHtml(x)}`, collect: readStock },
     { html: (x) => `<h2>Add a photo?</h2><p class="lead">Optional. You can add more later from its page.</p>
@@ -163,7 +162,7 @@ export function flowStock(kind, tankId, pre) {
   if (pre) steps.shift();
   C.runFlow({
     steps, data: d,
-    save: async (x) => { const row = await db.addLivestock(stockRow2(x)); st().livestock.push(row); if (x.photoFiles?.length) await addPhotos(row.id, x.photoFiles, x.added_on); C.render(); return row; },
+    save: async (x) => { const row = await db.addLivestock(stockRow2(x)); st().livestock.push(row); await TL.recordAddition(row); if (x.photoFiles?.length) await addPhotos(row.id, x.photoFiles, x.added_on); C.render(); return row; },
     done: (root, row, close) => C.doneScreen(root, `${esc(row.name)} added`, `Logged in ${esc(tankName(row.tank_id))}.`, [
       { label: "Add another", fn: () => { close(); flowStock(row.kind, row.tank_id); } },
       { label: "View", cls: "ghost", fn: () => { close(); location.hash = "#/stock/" + row.id; } },
@@ -200,34 +199,13 @@ async function deleteStock(id) {
 }
 
 /* ------------------------------------------------------------ equipment page */
-const MEDIA_TYPES = ["Coarse sponge", "Fine sponge", "Ceramic rings", "Bio balls", "Lava rock", "Activated carbon", "Purigen", "Filter floss", "Zeolite", "Phosphate remover", "Other"];
-
-function mediaStatus(m) {
-  if (!m.installed_on || !m.replace_every_days) return "";
-  const due = new Date(m.installed_on + "T00:00:00"); due.setDate(due.getDate() + m.replace_every_days);
-  const days = Math.round((due - new Date(C.todayISO() + "T00:00:00")) / T.DAY);
-  return days < 0 ? `<span class="stchip st-high">Replace - ${-days}d overdue</span>` : days <= 7 ? `<span class="stchip st-low">Replace in ${days}d</span>` : `<span class="sub">Replace in ${days} days</span>`;
-}
-
 export function pageEquip(id) {
   const e = st().equipment.find((x) => x.id === id);
   if (!e) return `<a class="back" href="#/tanks">&larr; Tanks</a><div class="pad"><div class="card empty" style="margin-top:12px">That equipment was not found.</div></div>`;
   const tk = st().tanks.find((t) => t.id === e.tank_id);
   const stat = (k, v) => `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;
   const tasks = st().tasks.filter((x) => x.equipment_id === e.id);
-  let filter = "";
-  if (e.kind === "filter") {
-    const n = e.trays || 3;
-    const mine = st().media.filter((m) => m.equipment_id === e.id);
-    filter = `<div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>Filter media</span><span style="display:flex;gap:8px;align-items:center"><button class="iconbtn sm" data-act="tray-rm" data-id="${e.id}" aria-label="Remove a level">&minus;</button><span class="sub">${n} level${n === 1 ? "" : "s"}</span><button class="iconbtn sm" data-act="tray-add" data-id="${e.id}" aria-label="Add a level">+</button></span></div>
-    <p class="hint" style="margin:0 2px 10px">Level 1 is the first stage the water reaches.</p>` +
-      Array.from({ length: n }, (_, i) => i + 1).map((lv) => {
-        const ms = mine.filter((m) => m.level === lv);
-        return `<div class="card level"><div class="lvhead"><b>Level ${lv}</b><button class="btn secondary sm" data-act="new-media" data-id="${e.id}" data-level="${lv}">Add media</button></div>
-          ${ms.length ? ms.map((m) => `<button class="mrow" data-act="edit-media" data-id="${m.id}"><span>${esc(m.name)}<small>${esc(m.media_type || "")}${m.installed_on ? " - installed " + esc(prettyDate(m.installed_on)) : ""}</small></span>${mediaStatus(m)}</button>`).join("") : `<div class="sub">Nothing here yet.</div>`}</div>`;
-      }).join("") +
-      (mine.some((m) => m.level > n) ? `<p class="hint warn">Some media sits above level ${n}. Add levels to see it.</p>` : "");
-  }
+  const filter = e.kind === "filter" ? F.equipSection(e) : "";
   return `<a class="back" href="#/tanks/${e.tank_id}">&larr; ${esc(tk?.name || "Tank")}</a>
   <div class="pagehead"><div><h1>${esc(e.name)}</h1><div class="sub">${esc(C.kindLabel(e.kind))}</div></div><button class="btn secondary" data-act="edit-equip" data-id="${e.id}">Edit</button></div>
   <div class="pad"><div class="card" style="margin-top:10px"><div class="stats">${stat("Brand", esc(e.brand || "-"))}${stat("Model", esc(e.model || "-"))}${stat("Installed", esc(prettyDate(e.installed_on)))}</div>${e.notes ? `<p style="margin-top:12px;color:var(--muted);white-space:pre-wrap">${esc(e.notes)}</p>` : ""}</div>
@@ -236,64 +214,12 @@ export function pageEquip(id) {
   <div class="section-title">Related tasks</div>${tasks.length ? `<div class="list">${tasks.map((x) => `<a class="item" href="#/tasks/${x.id}"><span class="dot" style="background:${T.CATS[x.category]?.color}"></span><div>${esc(x.name)}</div><span class="end">&rsaquo;</span></a>`).join("")}</div>` : `<div class="card empty">No tasks linked to this yet. Pick it as Related equipment when you create a task.</div>`}</div>`;
 }
 
-function editMedia(id, equipId, level) {
-  const m = id ? st().media.find((x) => x.id === id) : null;
-  const e = st().equipment.find((x) => x.id === (m ? m.equipment_id : equipId));
-  if (!e) return;
-  const n = Math.max(e.trays || 3, m ? m.level : level || 1);
-  const d = m ? { ...m } : { level: level || 1, name: "", media_type: "", installed_on: C.todayISO(), replace_every_days: "", notes: "" };
-  const s = C.sheet("");
-  s.root.innerHTML = `<div class="top"><button class="x" data-x aria-label="Close">${C.ICON.x}</button><h2 style="font-size:22px">${m ? "Edit media" : "Add filter media"}</h2></div><div class="body">
-    <div class="grid2"><div class="field"><label>Level</label><select class="select" id="m-level">${Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${d.level === i + 1 ? "selected" : ""}>Level ${i + 1}</option>`).join("")}</select></div>
-    <div class="field"><label>Type</label><select class="select" id="m-type"><option value="">Choose</option>${MEDIA_TYPES.map((t) => `<option ${d.media_type === t ? "selected" : ""}>${t}</option>`).join("")}</select></div></div>
-    <div class="field"><label>Name (brand or detail)</label><input class="input" id="m-name" placeholder="Eheim Substrat Pro" value="${esc(d.name)}"></div>
-    <div class="grid2"><div class="field"><label>Installed on</label><input class="input" id="m-inst" type="date" max="${C.todayISO()}" value="${esc(d.installed_on || "")}"></div>
-    <div class="field"><label>Replace every (days)</label><input class="input" id="m-days" type="number" inputmode="numeric" min="1" placeholder="Optional" value="${esc(d.replace_every_days ?? "")}"></div></div>
-    <div class="field"><label>Notes</label><textarea class="textarea" id="m-notes">${esc(d.notes || "")}</textarea></div>
-    ${m ? `<button class="btn danger" id="m-del">Remove this media</button>` : ""}</div>
-    <div class="foot"><button class="btn ghost" data-x2>Cancel</button><button class="btn primary" id="m-save">Save</button></div>`;
-  s.root.querySelector("[data-x]").onclick = s.close;
-  s.root.querySelector("[data-x2]").onclick = s.close;
-  s.root.querySelector("#m-save").onclick = async (ev) => {
-    const r = s.root;
-    const type = C.val(r, "m-type"), name = C.val(r, "m-name").trim() || type;
-    if (!name) return C.toast("Pick a type or type a name", true);
-    const days = parseInt(C.val(r, "m-days"), 10);
-    const row = { equipment_id: e.id, level: parseInt(C.val(r, "m-level"), 10), name, media_type: type || null, installed_on: C.val(r, "m-inst") || null, replace_every_days: Number.isFinite(days) && days > 0 ? days : null, notes: C.val(r, "m-notes").trim() || null };
-    ev.target.disabled = true;
-    try {
-      if (m) { const up = await db.updateMedia(m.id, row); st().media = st().media.map((x) => (x.id === m.id ? up : x)); }
-      else st().media.push(await db.addMedia(row));
-      s.close(); C.render(); C.toast("Saved");
-    } catch (er) { C.toast(er.message || "Could not save", true); ev.target.disabled = false; }
-  };
-  const del = s.root.querySelector("#m-del");
-  if (del) del.onclick = async () => {
-    if (!confirm("Remove this media?")) return;
-    try { await db.deleteMedia(m.id); st().media = st().media.filter((x) => x.id !== m.id); s.close(); C.render(); C.toast("Removed"); }
-    catch (er) { C.toast(er.message || "Could not remove", true); }
-  };
-}
-
-async function setTrays(id, delta) {
-  const e = st().equipment.find((x) => x.id === id);
-  if (!e) return;
-  const n = Math.max(1, Math.min(12, (e.trays || 3) + delta));
-  if (delta < 0 && st().media.some((m) => m.equipment_id === id && m.level > n) && !confirm("Media on the top level stays saved but hidden until you add the level back. Continue?")) return;
-  try { const up = await db.updateEquipment(id, { trays: n }); st().equipment = st().equipment.map((x) => (x.id === id ? up : x)); C.render(); }
-  catch (er) { C.toast(er.message || "Could not update", true); }
-}
-
 export async function onAct(act, a) {
   if (act === "new-stock") return flowStock(a.dataset.kind, a.dataset.tank), true;
   if (act === "edit-stock") return editStock(a.dataset.id), true;
   if (act === "delete-stock") return deleteStock(a.dataset.id), true;
   if (act === "add-photos") return document.getElementById("ph-in")?.click(), true;
   if (act === "open-photo") return openPhoto(a.dataset.id), true;
-  if (act === "new-media") return editMedia(null, a.dataset.id, parseInt(a.dataset.level, 10)), true;
-  if (act === "edit-media") return editMedia(a.dataset.id), true;
-  if (act === "tray-add") return setTrays(a.dataset.id, 1), true;
-  if (act === "tray-rm") return setTrays(a.dataset.id, -1), true;
   return false;
 }
 
