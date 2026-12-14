@@ -44,18 +44,21 @@ export const thumbsHtml = (list, extra = "") => list.length
 export function openAttach(id) {
   const a = st().attachments.find((x) => x.id === id);
   if (!a) return;
+  const eq = a.equipment_id ? st().equipment.find((x) => x.id === a.equipment_id) : null;
+  const lvls = eq ? (eq.has_coarse || a.level === 0 ? [0] : []).concat(Array.from({ length: Math.max(eq.trays || 4, a.level || 0) }, (_, i) => i + 1)) : [];
   const s = C.sheet("");
   s.root.innerHTML = `<div class="top"><button class="x" data-x aria-label="Close">${C.ICON.x}</button><h2 style="font-size:20px">Photo</h2></div><div class="body">
     <div class="bigphoto"><img data-path="${esc(a.path)}" alt=""></div>
     <div class="field"><label>Caption</label><input class="input" id="a-cap" placeholder="Optional" value="${esc(a.caption || "")}"></div>
-    <div class="sub" style="margin-bottom:8px">${esc(C.prettyDate(a.day))}</div>
+    <div class="grid2"><div class="field"><label>Date</label><input class="input" id="a-day" type="date" value="${esc(a.day)}"></div>
+    ${eq ? `<div class="field"><label>Basket</label><select class="select" id="a-lv">${lvls.map((i) => `<option value="${i}" ${a.level === i ? "selected" : ""}>${i === 0 ? "Coarse sponge" : "Basket " + i}</option>`).join("")}</select></div>` : ""}</div>
     <button class="btn danger" id="a-del">Delete this photo</button></div>
-    <div class="foot"><button class="btn ghost" data-x2>Close</button><button class="btn primary" id="a-save">Save caption</button></div>`;
+    <div class="foot"><button class="btn ghost" data-x2>Close</button><button class="btn primary" id="a-save">Save</button></div>`;
   C.hydratePhotos();
   s.root.querySelector("[data-x]").onclick = s.close;
   s.root.querySelector("[data-x2]").onclick = s.close;
   s.root.querySelector("#a-save").onclick = async () => {
-    try { const up = await db.updateAttachment(a.id, { caption: C.val(s.root, "a-cap").trim() || null }); st().attachments = st().attachments.map((x) => (x.id === a.id ? up : x)); s.close(); C.render(); C.toast("Saved"); }
+    try { const up = await db.updateAttachment(a.id, { caption: C.val(s.root, "a-cap").trim() || null, day: C.val(s.root, "a-day") || a.day, ...(eq ? { level: parseInt(C.val(s.root, "a-lv"), 10) } : {}) }); st().attachments = st().attachments.map((x) => (x.id === a.id ? up : x)); s.close(); C.render(); C.toast("Saved"); }
     catch (e) { C.toast(e.message || "Could not save", true); }
   };
   s.root.querySelector("#a-del").onclick = async () => {

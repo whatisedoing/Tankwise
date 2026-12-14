@@ -381,3 +381,4 @@ body:not(.comfy) .input,body:not(.comfy) .select,body:not(.comfy) .textarea{font
 body:not(.comfy) .sheet .body h2{font-size:24px}
 .chg-rm{color:#E39A8A;font-weight:700}.chg-add{color:#B7CF7A;font-weight:700}
 .itrow{margin-bottom:6px}
+.hl{padding:3px 0;cursor:pointer}.hl:hover,.hl:focus{background:rgba(255,255,255,.05);outline:none;border-radius:6px}

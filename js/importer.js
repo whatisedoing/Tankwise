@@ -48,8 +48,8 @@ const looksDMY = (vals) => vals.some((v) => { const m = String(v).match(/^(\d{1,
 const DEATH = /(\u{1F480}|\b(died|dead|death|deceased|lost|loss|passed away|rip)\b)/iu;
 const EV_RULES = [
   [DEATH, "death"],
-  [/\b(rehom|gave away|sold|traded|quarantine)/i, "removal"],
-  [/\b(light|photoperiod|lumens|par\b|dimm|lighting)/i, "lighting"],
+  [/\b(rehom|gave away|sold|traded|to quarantine)/i, "removal"],
+  [/(plant 4\.0|aquasky|nicrew|\blights?\b|\blighting\b|photoperiod|lumens|\bpar\b|\bdimm)/i, "lighting"],
   [/\b(algae|cyano|bba|diatom|outbreak)\b/i, "algae"],
   [/\b(medic|treat|dose|dosing|fertili[sz]|fertz|fert\b|root tabs?|ich\b|salt|antibiotic|seachem|easy green|white spots?)/i, "treatment"],
   [/\b(added|new|introduc|stocked|adopt|bought|purchase|transferred|returned)\b.*\b(fish|tetras?|swordtails?|shrimp|plants?|cardinals?|rainbow|snails?|anubias|hornwort|nymphoides|wisteria|vallisneria)/i, "addition"],
@@ -62,7 +62,9 @@ const CAT_RULES = [[/(\d\s*%|\bwater ?change|\bwc\b|partial|top[ -]?(off|up)|ref
 export function classify(text, mode) {
   if (mode === "maint") return { type: "log", category: guessCat(text) };
   if (mode === "events") return { type: "event", kind: "note" };
-  const cat = CAT_RULES.find(([re]) => re.test(text));
+  // long free-text entries are notes even when they mention a chore word
+  const short = text.trim().length <= 40 || /^[~\d]/.test(text.trim());
+  const cat = short ? CAT_RULES.find(([re]) => re.test(text)) : null;
   if (cat && /\d\s*%|water ?change|top[ -]?up/i.test(text) && !DEATH.test(text)) return { type: "log", category: cat[1] };
   for (const [re, kind] of EV_RULES) if (re.test(text)) return { type: "event", kind };
   if (cat) return { type: "log", category: cat[1] };
@@ -157,15 +159,17 @@ export function openImport() {
     R.querySelector("#im-go").onclick = (e) => go(e.target, () => runDiary(ok, bad));
   };
   const measureRows = () => {
-    const groups = new Map(); let bad = 0;
+    const pts = []; let bad = 0;
     for (const r of S.csv.rows) {
       const d = parseDate(g(r, "date"), S.dmy), name = g(r, "param"), v = parseFloat(g(r, "value"));
       if (!d || !name || !Number.isFinite(v)) { bad++; continue; }
-      const key = d.iso + "T" + (d.time || "12:00");
-      if (!groups.has(key)) groups.set(key, { key, d, vals: [] });
-      groups.get(key).vals.push({ name, v });
+      pts.push({ d, t: new Date(`${d.iso}T${d.time || "12:00"}:00Z`).getTime(), name, v });
     }
-    return { tests: [...groups.values()], bad };
+    // readings within 30 minutes of each other belong to one test
+    pts.sort((a, b) => a.t - b.t);
+    const tests = []; let cur = null, last = 0;
+    for (const p of pts) { if (!cur || p.t - last > 30 * 60000) { cur = { d: p.d, vals: [] }; tests.push(cur); } last = p.t; cur.vals.push({ name: p.name, v: p.v }); }
+    return { tests, bad };
   };
   const measureUi = () => {
     const { tests, bad } = measureRows(), params = {};
@@ -178,7 +182,7 @@ export function openImport() {
       ${hasTemp ? `<div class="field"><label>Temperature readings are in (stored as entered)</label><select class="select" id="im-tempf"><option value="1" ${S.tempF === "1" ? "selected" : ""}>Fahrenheit</option><option value="0" ${S.tempF === "0" ? "selected" : ""}>Celsius</option></select></div>` : ""}
       <div class="field"><label>Dates are written as</label><select class="select" id="im-dmy"><option value="0" ${S.dmy ? "" : "selected"}>Month first or 2024-12-31</option><option value="1" ${S.dmy ? "selected" : ""}>Day first</option></select></div>
       <div class="dsec">Parameters found</div><div class="list">${Object.entries(params).map(([k, n]) => `<div class="item"><div>${esc(k)}</div><span class="end">${n}</span></div>`).join("")}</div>
-      <p class="hint" style="margin-top:8px">Readings taken at the same moment are grouped into one test. Tests already in the app at the same time are skipped.${bad ? ` ${bad} rows had no readable date or value.` : ""}</p></div>
+      <p class="hint" style="margin-top:8px">Readings taken within 30 minutes of each other are grouped into one test. Tests already in the app at the same time are skipped.${bad ? ` ${bad} rows had no readable date or value.` : ""}</p></div>
       <div class="foot"><button class="btn ghost" data-back>Back</button><button class="btn primary" id="im-go" ${tests.length ? "" : "disabled"}>Import ${tests.length} tests</button></div>`;
     wire(measureUi);
     R.querySelector("#im-go").onclick = (e) => go(e.target, () => runMeasure(tests, bad));

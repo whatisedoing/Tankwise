@@ -90,6 +90,7 @@ export const db = {
   deleteAttachment: (id) => sb.from("aq_attachments").delete().eq("id", id).then(must),
   mediaChanges: () => fetchAll("aq_media_changes", "changed_on"),
   addMediaChanges: (rows) => sb.from("aq_media_changes").insert(rows).select().then(must),
+  updateMediaChange: (id, row) => sb.from("aq_media_changes").update(row).eq("id", id).select().single().then(must),
   deleteMediaChange: (id) => sb.from("aq_media_changes").delete().eq("id", id).then(must),
   bulkInsert: async (table, rows, size = 200) => { const out = []; for (let i = 0; i < rows.length; i += size) out.push(...(await sb.from(table).insert(rows.slice(i, i + size)).select().then(must))); return out; },
 
