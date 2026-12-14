@@ -31,9 +31,10 @@ Aquarium log and tank health tracker, for phone and desktop.
 | `js/units.js`, `js/dt.js` | Unit and date/time helpers |
 
 ## Backend
+- Database setup is saved in [`supabase/`](supabase/)
 - Supabase project: **My Apps** (`wupafyrlpzxbvhpvpfvg`), shared with the other personal apps
 - Tables all start with `aq_`; photos are in the private bucket `aq-photos`
-- Reminders use the edge function `aq-reminders` (its code is not stored in this repo)
+- Reminders use the edge function `aq-reminders`
 - New tables need an explicit `grant` to `authenticated`, as well as row-level security policies
 
 ## Updating
